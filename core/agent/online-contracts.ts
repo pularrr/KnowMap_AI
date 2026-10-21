@@ -16,6 +16,8 @@ export interface PendingChangeView {
   operations: readonly GraphOperation[];
   projectionDiff: ProjectionDiff;
   findings: readonly ReviewFinding[];
+  /** Candidates intentionally excluded before strict graph validation. */
+  quarantined?: readonly { kind: string; label: string; reason: string }[];
   confirmationToken: string;
   confirmationExpiresAt: number;
 }

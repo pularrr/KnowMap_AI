@@ -28,7 +28,8 @@ export type RuntimeAuditKind =
   | "patch.rejected"
   | "savepoint.created"
   | "savepoint.rollback"
-  | "agent.run";
+  | "agent.run"
+  | "agent.event";
 
 export interface RuntimeAuditEvent {
   id: string;
@@ -152,6 +153,14 @@ export class RuntimeKnowledgeRepository {
       this.audit(state, "agent.run", "development-agent", `${run.kind}:${run.status}`, run);
       this.write(state);
       return clone(run);
+    });
+  }
+
+  recordAgentEvent(input: { actor: string; summary: string; details?: unknown }): Promise<void> {
+    return this.serial(async () => {
+      const state = this.read();
+      this.audit(state, "agent.event", input.actor, input.summary, input.details);
+      this.write(state);
     });
   }
 

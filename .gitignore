@@ -56,4 +56,8 @@ test-*.pdf
 /examples/fmcw-radar/runtime/
 /examples/fmcw-radar/.sites-runtime/
 
+# local visual verification output and Sites runtime cache
+/_shots/
+/docs/.sites-runtime/
+
 plugins/dsh-plugin/node_modules/

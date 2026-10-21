@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,6 +12,8 @@ const { buildSourceDecodeBranchPatch } = await vite.ssrLoadModule("/server/codeg
 const { applyOperations } = await vite.ssrLoadModule("/core/agent/graph-operations.ts");
 const { datasetToAgentGraph, agentGraphToDataset } = await vite.ssrLoadModule("/core/knowledge/portable-bundle.ts");
 const { expandedKnowledgeDataset } = await vite.ssrLoadModule("/data/knowledge/initial-dataset.ts");
+const { validateRepositoryRoot } = await vite.ssrLoadModule("/server/codegraph/adapter.ts");
+const { readJsonResponse } = await vite.ssrLoadModule("/core/http/json-response.ts");
 
 test.after(async () => vite.close());
 
@@ -23,4 +25,31 @@ test("source decode adds only a dedicated root child branch and preserves origin
   assert.equal(result.nodes.find((node) => node.id === "source-decode-repo-1")?.primaryParentId, before.nodes.find((node) => node.primaryParentId === null)?.id);
   assert.ok(result.nodes.some((node) => node.tags.includes("source-decode") && node.canonicalName === "worker.ts"));
   assert.deepEqual(result.nodes.filter((node) => !node.tags.includes("source-decode")), before.nodes);
+});
+
+test("a user-explicit root can authorize any existing source directory without widening other paths", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "knowmap-codegraph-root-"));
+  const source = join(temp, "user-selected-project");
+  const elsewhere = join(temp, "not-authorized");
+  const original = process.env.CODEGRAPH_ALLOWED_ROOTS;
+  try {
+    await Promise.all([mkdir(source), mkdir(elsewhere)]);
+    process.env.CODEGRAPH_ALLOWED_ROOTS = elsewhere;
+    await assert.rejects(() => validateRepositoryRoot(source), /CODEGRAPH_ALLOWED_ROOTS/);
+    assert.equal(await validateRepositoryRoot(source, [source]), await realpath(source));
+    const file = join(temp, "not-a-directory.ts");
+    await writeFile(file, "export {};", "utf8");
+    await assert.rejects(() => validateRepositoryRoot(file, [temp]), /必须是目录/);
+  } finally {
+    if (original === undefined) delete process.env.CODEGRAPH_ALLOWED_ROOTS;
+    else process.env.CODEGRAPH_ALLOWED_ROOTS = original;
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("HTML API errors become actionable source-service errors instead of JSON syntax errors", async () => {
+  await assert.rejects(
+    () => readJsonResponse(new Response("<!DOCTYPE html><title>Not Found</title>", { status: 404, headers: { "content-type": "text/html" } }), "源码服务"),
+    /源码服务返回了 HTML 响应（HTTP 404）/
+  );
 });

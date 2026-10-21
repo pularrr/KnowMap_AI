@@ -9,7 +9,74 @@ import type { ResearchDocument } from "./research-output";
 
 const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
 const nodeTypes = new Set(["domain","category","problem","concept","method","algorithm","model","component","artifact","parameter","metric","application"]);
-const edgeTypes = new Set(["SIMILAR_TO","ALTERNATIVE_TO","PREREQUISITE_OF","PART_OF","INPUT_TO","OUTPUT_OF","USES_MODEL","IMPLEMENTS","DERIVED_FROM","AFFECTS","MITIGATES","EVALUATED_BY"]);
+const edgeTypes = new Set(["SIMILAR_TO","ALTERNATIVE_TO","PREREQUISITE_OF","PART_OF","INPUT_TO","OUTPUT_OF","USES_MODEL","IMPLEMENTS","DERIVED_FROM","AFFECTS","MITIGATES","EVALUATED_BY","CALLS","CALLED_BY","DEPENDS_ON"]);
+
+export type ResearchQuarantineItem = {
+  kind: "node" | "card" | "relation" | "category-plan";
+  label: string;
+  reason: string;
+};
+
+/**
+ * Keep the strict builder below as the final authority. This pre-flight only
+ * removes proposals that cannot possibly be placed in the current topology,
+ * so one bad parent reference cannot hide an otherwise valid research batch.
+ */
+export function operationsFromResearchWithQuarantine(document: ResearchDocument, dataset: KnowledgeDataset, currentNodeId: string, staged?: StagedKnowledgeImport) {
+  const sanitized = structuredClone(document);
+  const quarantined: ResearchQuarantineItem[] = [];
+  const known = new Set<string>();
+  for (const node of dataset.nodes) for (const value of [node.id, node.canonicalName, ...node.aliases]) known.add(normalize(value));
+  known.add(normalize(currentNodeId));
+
+  const remaining = [...sanitized.proposal.newNodes];
+  const accepted: typeof remaining = [];
+  // Accept parent-before-child in as many passes as needed. Anything left is
+  // either a missing parent or a cycle and is deliberately not silently moved.
+  while (remaining.length) {
+    let progress = false;
+    for (let index = remaining.length - 1; index >= 0; index -= 1) {
+      const candidate = remaining[index];
+      const parent = normalize(candidate.parentId || currentNodeId);
+      if (!known.has(parent)) continue;
+      accepted.push(candidate);
+      known.add(normalize(candidate.canonicalName));
+      if (candidate.id) known.add(normalize(candidate.id));
+      remaining.splice(index, 1);
+      progress = true;
+    }
+    if (progress) continue;
+    for (const candidate of remaining) quarantined.push({ kind: "node", label: candidate.canonicalName, reason: `父节点“${candidate.parentId || currentNodeId}”不存在或与候选形成循环。` });
+    break;
+  }
+  sanitized.proposal.newNodes = accepted.reverse();
+
+  sanitized.proposal.cardBlocks = sanitized.proposal.cardBlocks.filter((block) => {
+    if (!block.nodeId || known.has(normalize(block.nodeId))) return true;
+    quarantined.push({ kind: "card", label: block.title, reason: `卡片目标“${block.nodeId}”未能解析。` });
+    return false;
+  });
+  sanitized.proposal.relations = sanitized.proposal.relations.filter((relation) => {
+    if (!edgeTypes.has(relation.type) || !known.has(normalize(relation.sourceId)) || !known.has(normalize(relation.targetId))) {
+      quarantined.push({ kind: "relation", label: `${relation.sourceId} → ${relation.targetId}`, reason: "关系端点、类型未能解析，或依赖已隔离节点。" });
+      return false;
+    }
+    return true;
+  });
+  sanitized.categoryPlan = (sanitized.categoryPlan ?? []).flatMap((plan) => {
+    if (!known.has(normalize(plan.parentId))) {
+      quarantined.push({ kind: "category-plan", label: plan.parentId, reason: "分类计划的父节点未能解析。" });
+      return [];
+    }
+    return [{ ...plan, reparentHints: (plan.reparentHints ?? []).filter((hint) => {
+      if (known.has(normalize(hint.leafName)) && known.has(normalize(hint.toCategory))) return true;
+      quarantined.push({ kind: "category-plan", label: `${hint.leafName} → ${hint.toCategory}`, reason: "分类重挂载目标未能解析。" });
+      return false;
+    }) }];
+  });
+  const prepared = operationsFromResearch(sanitized, dataset, currentNodeId, staged);
+  return { ...prepared, quarantined, partial: quarantined.length > 0, document: sanitized };
+}
 
 export function operationsFromResearch(document: ResearchDocument, dataset: KnowledgeDataset, currentNodeId: string, staged?: StagedKnowledgeImport) {
   const p = document.proposal;

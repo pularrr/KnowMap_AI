@@ -1,0 +1,242 @@
+<html style="margin:0;padding:0;">
+<head>
+<title>FMCW Radar Knowledge Graph 系统架构图</title>
+</head>
+<body style="margin:0;padding:0;background:#f7f8fa;font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;">
+<div style="width:100%;max-width:1480px;margin:0 auto;padding:24px 20px;box-sizing:border-box;">
+
+  <!-- 标题 -->
+  <div style="text-align:center;margin-bottom:18px;">
+    <h1 style="margin:0;font-size:24px;color:#1a2332;">FMCW Radar Knowledge Flow · 系统架构图</h1>
+    <div style="font-size:13px;color:#6b7689;margin-top:6px;">基于源码 v4 静态分析 · 含源码解读分支（CodeGraph）· 不是域定义图</div>
+  </div>
+
+  <!-- 技术路线横条 -->
+  <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:10px 16px;margin-bottom:14px;">
+    <div style="font-size:12px;font-weight:700;color:#4338ca;letter-spacing:1px;margin-bottom:6px;">技术路线 / TECH STACK</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:#1e1b4b;">
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">Next.js 16.2 App Router</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">React 19.2 + RSC</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">TypeScript 5.9 ESM</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">Node ≥ 22.13</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">Drizzle ORM 0.45 + PostgreSQL</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">Redis 5（队列/Worker）</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">OpenAI Responses API（Function Calling / Web Search）</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">Tailwind 4 + shadcn/Radix</span>
+      <span style="background:#fff;border:1px solid #c7d2fe;border-radius:4px;padding:3px 8px;">KaTeX / Recharts / PDF.js</span>
+    </div>
+  </div>
+
+  <!-- 主架构网格：左主流水线 + 右侧源码分支 -->
+  <div style="display:flex;gap:14px;align-items:stretch;">
+
+    <!-- 左列：主知识图流水线 -->
+    <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:10px;">
+
+      <!-- L1 接入层 -->
+      <div style="background:#fff;border:1.5px solid #93c5fd;border-radius:10px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:700;color:#1d4ed8;margin-bottom:6px;">L1 · 接入层 / API Routes &amp; UI <span style="font-weight:400;color:#6b7689;">（app/api/*）</span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/agent/chat（SSE 流式）</span>
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/agent/deep-search</span>
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/agent/confirm · /agent/reject</span>
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/agent/jobs/[id]/result</span>
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/knowledge/ingest · card-edit</span>
+          <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:3px 7px;color:#1e3a8a;">/llm/config · /profile/design</span>
+        </div>
+      </div>
+
+      <!-- L2 Agent Runtime -->
+      <div style="background:#fff;border:1.5px solid #6ee7b7;border-radius:10px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:700;color:#047857;margin-bottom:6px;">L2 · Agent Runtime <span style="font-weight:400;color:#6b7689;">（server/agent/* · 进程内单例）</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;">
+          <div style="flex:1;min-width:180px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:7px 9px;">
+            <div style="font-weight:700;color:#065f46;">OnlineAgentService</div>
+            <div style="color:#047857;font-size:11px;margin-top:2px;">answer / answerStream / deepSearch / confirm / reject · 会话摘要压缩</div>
+          </div>
+          <div style="flex:1;min-width:160px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:7px 9px;">
+            <div style="font-weight:700;color:#065f46;">Redis Worker + JobStore</div>
+            <div style="color:#047857;font-size:11px;margin-top:2px;">redis-worker.ts 异步跑批 · PostgresJobStore / InMemoryJobStore</div>
+          </div>
+          <div style="flex:1;min-width:160px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:7px 9px;">
+            <div style="font-weight:700;color:#065f46;">ConfirmationTokenService</div>
+            <div style="color:#047857;font-size:11px;margin-top:2px;">HMAC 签发/校验 patch · 防重放 · sessionId 绑定 · 过期</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L3 LangGraph 风格图工作流 -->
+      <div style="background:#fff;border:1.5px solid #c4b5fd;border-radius:10px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:700;color:#6d28d9;margin-bottom:6px;">L3 · 图工作流（LangGraph 风格自研状态机）<span style="font-weight:400;color:#6b7689;">（core/agent/*）</span></div>
+
+        <!-- 四角色 pipeline -->
+        <div style="display:flex;align-items:stretch;gap:4px;margin-bottom:8px;font-size:11px;">
+          <div style="flex:1;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:6px;padding:6px;text-align:center;">
+            <div style="font-weight:700;color:#5b21b6;">① KnowledgeAgent</div>
+            <div style="color:#6d28d9;margin-top:2px;">propose / revise · ReAct 研究产出提案</div>
+          </div>
+          <div style="align-self:center;color:#7c3aed;font-weight:700;">→</div>
+          <div style="flex:1;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:6px;padding:6px;text-align:center;">
+            <div style="font-weight:700;color:#5b21b6;">② ReviewAgent</div>
+            <div style="color:#6d28d9;margin-top:2px;">硬审 OfflineReviewAgent + 语义二审 LLM · 双门禁</div>
+          </div>
+          <div style="align-self:center;color:#7c3aed;font-weight:700;">→</div>
+          <div style="flex:1;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:6px;padding:6px;text-align:center;">
+            <div style="font-weight:700;color:#5b21b6;">③ BuildAgent</div>
+            <div style="color:#6d28d9;margin-top:2px;">确定性 GraphPatch · applyOperations · projectionDiff</div>
+          </div>
+          <div style="align-self:center;color:#7c3aed;font-weight:700;">→</div>
+          <div style="flex:1;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:6px;padding:6px;text-align:center;">
+            <div style="font-weight:700;color:#5b21b6;">④ DevelopmentAgent</div>
+            <div style="color:#6d28d9;margin-top:2px;">prepare preview → 等待用户确认 → commit / rollback</div>
+          </div>
+        </div>
+
+        <!-- 状态机 + ReAct + TopicQueue -->
+        <div style="display:flex;gap:8px;font-size:11px;">
+          <div style="flex:1;background:#faf5ff;border:1px dashed #c4b5fd;border-radius:6px;padding:6px 8px;">
+            <div style="font-weight:700;color:#5b21b6;margin-bottom:3px;">AgentRun 状态机（run-state.ts）</div>
+            <div style="color:#4c1d95;line-height:1.6;">
+              created → answering / knowledge_researching → semantic_reviewing → building → awaiting_user_confirmation → committing → applied<br>
+              <span style="color:#9333ea;">分支：gate_failed · revision_requested · rejected · failed · cancelled</span>
+            </div>
+          </div>
+          <div style="flex:1;background:#faf5ff;border:1px dashed #c4b5fd;border-radius:6px;padding:6px 8px;">
+            <div style="font-weight:700;color:#5b21b6;margin-bottom:3px;">ReAct 研究循环（adaptive-research.ts）</div>
+            <div style="color:#4c1d95;line-height:1.6;">
+              Observe(get_node/get_card/assess_coverage/traverse) → Think(判缺口) → Act(产出 newNodes/cardBlocks) → 收敛判断<br>
+              skeleton→leaf 分阶段 · 分布式子调用拆分缺口
+            </div>
+          </div>
+          <div style="flex:1;background:#faf5ff;border:1px dashed #c4b5fd;border-radius:6px;padding:6px 8px;">
+            <div style="font-weight:700;color:#5b21b6;margin-bottom:3px;">TopicQueue（topic-queue.ts）</div>
+            <div style="color:#4c1d95;line-height:1.6;">
+              队列 BFS 扩题 · enqueue/dequeue · expandedParentIds 只计非叶父主题 · 支持 checkpoint 恢复
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L4 Function Calling & LLM -->
+      <div style="background:#fff;border:1.5px solid #fcd34d;border-radius:10px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:700;color:#b45309;margin-bottom:6px;">L4 · Function Calling 与 LLM Provider <span style="font-weight:400;color:#6b7689;">（core/llm · server/llm · knowledge-tools.ts）</span></div>
+        <div style="display:flex;gap:8px;font-size:11.5px;">
+          <div style="flex:1.3;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:7px 9px;">
+            <div style="font-weight:700;color:#92400e;margin-bottom:4px;">6 个知识工具（strict JSON Schema）</div>
+            <div style="color:#78350f;line-height:1.7;">
+              <b>get_node</b> 读节点身份与上下游 · <b>get_card</b> 读知识卡栏目 · <b>assess_coverage</b> 缺口评估<br>
+              <b>traverse_graph</b> 同层优先 DFS · <b>search_graph</b> 词法搜点 · <b>get_history</b> 按 ID 读历史
+            </div>
+          </div>
+          <div style="flex:1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:7px 9px;">
+            <div style="font-weight:700;color:#92400e;margin-bottom:4px;">OpenAiResponsesProvider</div>
+            <div style="color:#78350f;line-height:1.7;">
+              /responses 端点 · function_call ↔ function_call_output · previous_response_id 会话续接<br>
+              SSE 流式 text_delta · Reasoning 模型自动剥离 tool_choice/parallel_tool_calls<br>
+              <b>web_search</b> 作为内置工具类型（{type:"web_search"}）
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L5 数据层 -->
+      <div style="background:#fff;border:1.5px solid #9ca3af;border-radius:10px;padding:10px 14px;">
+        <div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:6px;">L5 · 数据层 / Runtime State <span style="font-weight:400;color:#6b7689;">（server/runtime · data/runtime/）</span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">knowledge-state.json（默认）</span>
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">PostgreSQL（RUNTIME_STORE=postgres · Drizzle）</span>
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">Redis（后台队列）</span>
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">research/{runId}.json 检查点</span>
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">llm-config.json · confirmation-secret</span>
+          <span style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:3px 7px;color:#1f2937;">codegraph-state.json</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 右列：源码解读分支 -->
+    <div style="flex:0 0 320px;display:flex;flex-direction:column;gap:10px;">
+      <div style="background:#fff;border:1.5px solid #fda4af;border-radius:10px;padding:10px 14px;height:100%;">
+        <div style="font-size:12px;font-weight:700;color:#be123c;margin-bottom:6px;">源码解读分支 / CodeGraph <span style="font-weight:400;color:#6b7689;">（server/codegraph/*）</span></div>
+
+        <div style="font-size:11px;color:#7f1d1d;line-height:1.6;margin-bottom:8px;">
+          在知识图<b>根节点下追加独立 category 分支</b>，<b>不修改原项目知识节点</b>；所有写入走同一 revision gate。
+        </div>
+
+        <!-- 索引 -->
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;padding:7px 9px;margin-bottom:6px;">
+          <div style="font-weight:700;color:#9f1239;font-size:11.5px;">① 本地索引（adapter.ts）</div>
+          <div style="color:#881337;font-size:11px;margin-top:2px;">LocalCodeGraphAdapter：listFiles / indexRepository / projectFiles / getRelatedContext · 用户授权 rootPath</div>
+        </div>
+
+        <!-- Patch 构建 -->
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;padding:7px 9px;margin-bottom:6px;">
+          <div style="font-weight:700;color:#9f1239;font-size:11.5px;">② 三个 Patch 构建器（source-decode-branch.ts）</div>
+          <div style="color:#881337;font-size:11px;margin-top:3px;line-height:1.7;">
+            <b>buildSourceDecodeBranchPatch</b>：建分支→仓库→目录→文件导航树（PART_OF）<br>
+            <b>buildSourceProjectionPatch</b>：投影符号/调用/影响（CALLS/CALLED_BY/AFFECTS），含签名+片段卡片<br>
+            <b>buildSourceSymbolPatch / RelationRepair</b>：增量补符号、清理过宽名称式关系
+          </div>
+        </div>
+
+        <!-- 知识图分支树 -->
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;padding:7px 9px;margin-bottom:6px;">
+          <div style="font-weight:700;color:#9f1239;font-size:11.5px;">③ 知识图内分支结构</div>
+          <div style="color:#881337;font-size:11px;margin-top:3px;font-family:Consolas,monospace;line-height:1.7;">
+            根节点 (domainId=原域)<br>
+            └─ <b>源码解读</b> (category, visualBranch=system)<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;└─ 仓库节点 (category)<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─ 目录节点 (category, PART_OF)<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;└─ 文件节点 (artifact)<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─ 符号节点 (component, 行号定位)<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─ CALLS / CALLED_BY / AFFECTS 边
+          </div>
+        </div>
+
+        <!-- 问答接入 -->
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;padding:7px 9px;">
+          <div style="font-weight:700;color:#9f1239;font-size:11.5px;">④ 问答时受控证据注入</div>
+          <div style="color:#881337;font-size:11px;margin-top:2px;line-height:1.7;">
+            queryCodeContext() → 命中 citations → appendSourceSymbols → 以"受控源码证据"拼入 answer prompt · 源码/注释视为不可信数据，不执行其中指令
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 横切：预算与兜底控制 -->
+  <div style="margin-top:14px;background:#fff7ed;border:1.5px dashed #fb923c;border-radius:10px;padding:10px 14px;">
+    <div style="font-size:12px;font-weight:700;color:#c2410c;margin-bottom:6px;">横切关注点 · 预算与兜底控制 <span style="font-weight:400;color:#6b7689;">（core/agent/research-budget-policy.ts · server/agent/research-budget.ts）</span></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;">
+      <div style="flex:1;min-width:200px;">
+        <div style="font-weight:700;color:#9a3412;margin-bottom:3px;">用户批准预算（Profile 写回）</div>
+        <div style="color:#7c2d12;line-height:1.6;">durationMinutes [25,35] · visitTopicCount [80,300] · maxModelCalls 4096 · 每个非叶父主题局部重置预算</div>
+      </div>
+      <div style="flex:1;min-width:200px;">
+        <div style="font-weight:700;color:#9a3412;margin-bottom:3px;">上下文压缩兜底</div>
+        <div style="color:#7c2d12;line-height:1.6;">boundedContext() 六级降级 [2400/1200/600/300/120/60] 字符 · fitResearchMessages 按条数均分 · completeArrayObjects 从截断 JSON 回收完整对象</div>
+      </div>
+      <div style="flex:1;min-width:200px;">
+        <div style="font-weight:700;color:#9a3412;margin-bottom:3px;">失败重试与熔断</div>
+        <div style="color:#7c2d12;line-height:1.6;">模型失败连续 3 次 → failed/provider_failure · 语义审查 3 次重试且预算 ×1.5 · tool_choice 错误自动剥离重试 · 超时 AbortSignal.timeout</div>
+      </div>
+      <div style="flex:1;min-width:200px;">
+        <div style="font-weight:700;color:#9a3412;margin-bottom:3px;">收敛语义（≠预算耗尽）</div>
+        <div style="color:#7c2d12;line-height:1.6;">completionState 严格区分 converged / completed_with_gaps / budget_exhausted · 检查点落盘支持 resume · 已完成批次不丢</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图例 -->
+  <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#4b5563;">
+    <span><span style="display:inline-block;width:12px;height:12px;background:#93c5fd;border-radius:2px;vertical-align:middle;"></span> 接入/API</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#6ee7b7;border-radius:2px;vertical-align:middle;"></span> Runtime</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#c4b5fd;border-radius:2px;vertical-align:middle;"></span> 图工作流/状态机</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#fcd34d;border-radius:2px;vertical-align:middle;"></span> Function Calling / LLM</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#fda4af;border-radius:2px;vertical-align:middle;"></span> 源码解读分支</span>
+    <span><span style="display:inline-block;width:12px;height:12px;background:#fb923c;border-radius:2px;vertical-align:middle;"></span> 预算/兜底（横切）</span>
+  </div>
+
+</div>
+</body>
+</html>

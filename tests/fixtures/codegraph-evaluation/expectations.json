@@ -1,0 +1,23 @@
+{
+  "questions": [
+    {
+      "id": "entry-location",
+      "question": "项目的启动入口在哪里？",
+      "requiredCitations": [{ "path": "src/entry.ts", "symbol": "startProject", "startLine": 3, "endLine": 5 }]
+    },
+    {
+      "id": "call-chain",
+      "question": "创建任务时如何规范化名称？",
+      "requiredCitations": [
+        { "path": "src/task-service.ts", "symbol": "createTask", "startLine": 3, "endLine": 5 },
+        { "path": "src/text.ts", "symbol": "normalizeName", "startLine": 1, "endLine": 3 }
+      ]
+    }
+  ],
+  "thresholds": {
+    "retrievalHitRate": 1,
+    "incorrectCitationRate": 0,
+    "maxAverageContextTokens": 8000,
+    "maxP95ContextTokens": 10000
+  }
+}

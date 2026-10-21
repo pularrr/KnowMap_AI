@@ -6,6 +6,27 @@ export type CodeNodeKind = "repository" | "directory" | "file" | "symbol";
 export type CodeGraphIndexState = "idle" | "indexing" | "ready" | "failed" | "cancelled" | "stale";
 export type CodeLinkRelation = "IMPLEMENTED_BY" | "CONFIGURED_BY" | "TESTED_BY" | "DEPENDS_ON";
 export type CodeLinkSource = "codegraph-fact" | "manifest-fact" | "llm-candidate" | "user-confirmed";
+export type CodeGraphRelationKind = "CALLS" | "CALLED_BY" | "AFFECTS";
+
+export interface CodeGraphSymbol {
+  id: string;
+  name: string;
+  kind: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  signature?: string;
+  exported?: boolean;
+  asynchronous?: boolean;
+}
+
+export interface CodeGraphRelation {
+  kind: CodeGraphRelationKind;
+  from: CodeGraphSymbol;
+  to: CodeGraphSymbol;
+  /** CodeGraph may resolve by name in languages with dynamic dispatch. */
+  limitation?: string;
+}
 
 export interface CodeCitation {
   path: string;
@@ -22,6 +43,8 @@ export interface RepositoryConnection {
   rootPath: string;
   displayName: string;
   allowedToSendContext: boolean;
+  /** Index/navigation was produced during application construction. */
+  indexedAtBuild?: boolean;
   excludePatterns: string[];
   revision?: string;
   state: CodeGraphIndexState;
@@ -52,6 +75,12 @@ export interface CodeEntryLink {
   library?: { packageName: string; version?: string; manifestPath: string };
   source: CodeLinkSource;
   rationale?: string;
+  /** Small, reviewable bridge from a design node's language to code facts. */
+  anchor?: {
+    tier: "primary" | "supporting" | "related";
+    designAliases: string[];
+    implementationTerms: string[];
+  };
   stale: boolean;
   createdAt: string;
   updatedAt: string;
@@ -67,9 +96,26 @@ export interface CodeIndexRun {
   error?: string;
 }
 
+/** A bounded, resumable projection of the external CodeGraph index. */
+export interface CodeProjectionBatch {
+  id: string;
+  repositoryId: string;
+  filePaths: string[];
+  symbolIds: string[];
+  state: "queued" | "applied" | "failed" | "cancelled";
+  startedAt: string;
+  finishedAt?: string;
+  revision?: string;
+  error?: string;
+  facts?: { symbols: CodeGraphSymbol[]; relations: CodeGraphRelation[]; limitations: string[] };
+}
+
 export interface CodeGraphState {
+  /** Local paths explicitly authorized by the person using this application. */
+  authorizedRoots: string[];
   repositories: RepositoryConnection[];
   nodes: CodeGraphNode[];
   links: CodeEntryLink[];
   runs: CodeIndexRun[];
+  batches: CodeProjectionBatch[];
 }

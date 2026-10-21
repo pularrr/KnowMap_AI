@@ -1,5 +1,9 @@
 # KnowMap 插件
 
+## 安装到 Codex / DSH
+
+在项目根执行一次 `node scripts/install-host.mjs --host all`，即可将带绝对项目入口的 KnowMap Skill 注册给 Codex 和 DSH；之后新会话可直接发现它，无需搜索 `.user_skills` 或配置 Skill 路径。检查状态使用 `node scripts/host-status.mjs`。详见 [宿主安装与发现](../docs/HOST_INSTALLATION.md)。
+
 执行说明见 [SKILL.md](SKILL.md)。构建层交付新应用，运行时层在已建应用内问答和扩展图谱。
 
 ```sh

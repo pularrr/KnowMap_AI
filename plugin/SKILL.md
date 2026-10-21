@@ -40,6 +40,18 @@ metadata:
 | 6 注入 | knowmap.mjs inject --input <隔离目录>/reviewed.json --output <隔离目录>/app | data/runtime/knowledge-state.json | 使用 RuntimeKnowledgeRepository 生成封装和 checksum，并回读比较 |
 | 7 交付 | 产物目录 npm install、npm run type-check、npm test、npm run build、npm run dev | 可启动应用、验收记录 | 图谱、聊天、卡片、LaTeX、字号、资料入口；区分离线检查和真实提供商验收 |
 
+### 启用源码解读时的强制附加步骤
+
+当用户选择“源码解读”，完整网络及其审查输入必须声明 `sourceDecode: { enabled: true }`。此时不得使用普通的 `reviewed.json → inject` 直通流程，而必须在隔离任务目录完成：
+
+1. `source-facts`：在用户授权目录生成带 revision 的文件、符号、关系和局部片段事实包；
+2. `host-explanation-brief`：读取事实包生成架构优先的解释目标；
+3. 宿主 LLM 为**每个**目标输出带 CodeGraph 引文的 `hostExplanations`，包含模块职责、实现机制、上下游协作、项目定位及适用时的风险边界；
+4. `merge-source-architecture`：合并原知识网络、源码事实、宿主解释和关联实现；
+5. 用户确认源码解释后，将 `sourceArchitectureConfirmed: true` 写入合并输入，再 `validate` 与 `inject`。
+
+`inject` 会拒绝三种不完整交付：未含 `sourceArchitecture`、宿主解释覆盖不全、或合并数据中不存在“宿主解释”卡片。CodeGraph 的路径、行号、revision、签名和调用关系是事实；“为什么这样设计”必须作为宿主解释分栏保存，不能伪装为事实。
+
 生成 MVP 或完整网络前必须完整读取 [统一逐节点分析循环](references/node-analysis-loop.md)、[先总后分的层级构造法](references/hierarchy-construction.md) 和 [知识卡语义与内容判定](references/knowledge-card-semantics.md)。完整开发对每个节点先做无缺口导向的基线分析并归档理论/应用/其他知识，再规划必要结构，最后围绕开放缺口饱满深挖并去重；该顺序与应用内 `collectAdaptiveResearch` 相同。Profile 启用 hierarchy 时使用导航中间层完成宽度与深度审查；CodeGraph 等任务使用 Profile 声明的仓库导航层级，禁止把“一个节点一个概念”解释为把所有细概念直接平铺在域下。
 
 MVP 未确认时必须停在展示阶段。展示 MVP 时必须同时给出预算提案。用户验收后，宿主必须先用 `sync-budget` 将批准预算写回 Profile，再用 `plan` 生成共享主题队列；不能只把预算放在确认 JSON 中而继续运行。

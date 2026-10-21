@@ -32,7 +32,7 @@ KnowMap 的目标不是再实现一个代码智能平台。它要帮助用户理
 2. 这些设计分别由哪些模块、入口函数、配置和依赖实现；
 3. 用户提问时，LLM 应基于恰当的少量源码片段回答，而非读取整个仓库或凭经验猜测。
 
-因此，**CodeGraph 是可替换的源码事实、源码解读分支和上下文检索引擎**；KnowMap 是项目知识图谱、设计解释、学习卡片、来源审查和交互入口。当前实现以 `@colbymchenry/codegraph` 1.6.0 的本地 CLI 为准：使用 `init` / `files --json` / `context --format json` / `sync`，不接入此前讨论的 `codegraph-server` 协议。首期不自研 AST、多语言解析器、全量调用图、向量索引或代码治理平台。
+因此，**CodeGraph 是可替换的源码事实、源码解读分支和上下文检索引擎**；KnowMap 是项目知识图谱、设计解释、学习卡片、来源审查和交互入口。当前实现以 `@colbymchenry/codegraph` 1.6.0 的本地 CLI 为准：使用 `init`、`files --json`、`query --json`、`callers --json`、`callees --json`、`impact --json`、`context --format json` 与 `sync`。不接入此前讨论的 `codegraph-server` 协议，不自研 AST、多语言解析器、向量索引或代码治理平台。
 
 ```text
 授权代码仓
@@ -104,6 +104,42 @@ KnowMap（知识图、卡片、问答、审查、确认、源码跳转）
 - 链接的来源：CodeGraph/清单事实、LLM 候选、用户确认。
 
 卡片不会把完整源码复制进正文。点击“查看实现”才打开局部源码预览或源码解读节点。
+
+### 3.4 新建项目架构图谱时的宿主源码解释流程（续期开发）
+
+当用户在构建新项目架构图谱时启用源码解读，宿主 LLM 不应等应用运行后再补写解释；它应在完整网络生成与审查阶段直接生成源码分支及其解释卡。
+
+用户授权源码目录
+↓
+CodeGraph 索引：文件、符号、调用/影响、局部代码片段及 revision
+↓
+宿主 LLM 读取项目架构 Profile、原始项目资料/需求，以及分批 CodeGraph 事实包（每项带路径、行号、revision）
+↓
+宿主生成完整架构图谱 JSON：原项目知识网络、根节点下的源码解读分支、仓库/目录/文件/符号节点、CodeGraph 事实关系、宿主解释卡、原知识节点到关联实现的桥接
+↓
+结构校验、引文校验、原图不变量校验、用户确认
+↓
+inject 到独立新应用
+
+“直接写入”仅指宿主把解释写入待审查的完整 JSON，不意味着解释绕过审查或覆盖 CodeGraph 事实。卡片必须分栏：路径、行号、签名、调用/影响等为 CodeGraph 事实；职责、机制、项目定位、风险为宿主解释；无法由代码或资料支持的意图必须标为推断或待核验。
+
+原图保护是不变量而非约定：合并前保存原项目网络快照；合并后所有不含 source-decode 标签的节点、卡片、边、证据和历史记录必须完全一致。允许的变化仅有：新增带 source-decode 标签的节点和事实边，以及新增独立的 CodeEntryLink/关联实现展示数据。任何修改原知识卡正文、原关系方向、原证据或原父子结构的补丁均拒绝。
+
+### 3.5 代码问答的上下文注入与 token 预算
+
+应用内 LLM 只在用户启用“源码解读”且仓库已授权、索引就绪时取得源码上下文。注入顺序固定为：
+
+1. 当前知识节点的轻量卡片摘要、祖先链和已确认 CodeEntryLink；
+2. 用户问题与当前选中的文件或符号（若有）；
+3. CodeGraph 的精确符号命中与一跳调用/被调用事实；
+4. 至多 10 个带行号的源码块；每块默认不超过 200 行，合计仍受可用输入 token 预算约束；必要时才以一个直接依赖或测试块替换最低优先级块；
+5. 引文、revision、内容 hash 及未纳入范围的限制说明。
+
+禁止注入完整仓库、完整对话历史、未授权文件或仅因名称相似而命中的通用符号。历史对话只使用已持久化滚动摘要；图谱去重上下文只保留轻量目录、当前节点祖先链和同级节点。
+
+每次请求先计算可用输入空间，而不是固定拼接字符。可用源码预算等于模型上下文窗口，减去系统提示和安全预留、当前图谱摘要、用户问题以及预留输出 token。默认问答预留 5,000 个输出 token；若模型上下文窗口不足以同时容纳该预留和最小必要事实包，应优先缩小源码块和关联范围，不得压缩输出预留或截断回答。源码块最大为 10 个符号、每块不超过 200 行，合计受 ContextBuilder 的可用输入预算裁剪；按“当前符号、已确认关联实现、一跳调用关系、测试或配置”的顺序裁剪。优先使用提供商 tokenizer；不可用时采用保守的字符或代码点上限，不得假设所有文本均为 4 字符 1 token。
+
+若 CodeGraph 返回内容超过预算，系统依次减少相关符号数、缩小行号范围、仅保留结构事实，并重试更窄的问题。只有推理或没有 JSON 的截断必须记录为预算不足或范围过大，不能误报为普通格式错误。回答输出也受预算约束：先输出结论和可核验引用，再输出解释；未覆盖模块必须明确写入限制，不把停止伪装成完整核验。
 
 ## 4. 最小集成架构
 
@@ -258,13 +294,34 @@ interface CodeEntryLink {
 
 **验收**：修改一个文件后可仅刷新受影响源码上下文；旧卡片保留且明确过期；失败、取消、预算耗尽和完成都有持久状态。
 
-### P4-5：真实项目验收与是否扩展的决策
+### P4-5：构建期源码解释并入完整架构图谱（续期）
+
+- 在构建层新增“源码架构事实包”动作：从用户授权目录读取 CodeGraph 的批次事实；宿主 LLM 只消费 Profile、资料/需求和该事实包，不调用应用内 Provider。
+- 在 Full 网络生成后执行 SourceArchitectureMerge：追加源码解读分支、文件/符号节点、事实关系、宿主解释卡及关联实现桥接，并输出可独立审查的 merged.json。
+- 新增原图不变量校验、证据/revision 校验、解释标签校验和全量 dataset 结构校验；任何一项失败都不得 inject。
+- 构建期宿主解释必须沿用现有 MVP → Full → Review → 用户确认顺序；宿主 LLM 没有自动发现权限，必须由已注册的 KnowMap 工具显式调用。
+
+**验收**：新建项目架构应用首次启动即可显示具备事实卡和宿主解释卡的源码解读分支；关闭源码解读时，同一资料输入的原知识图结构与接入前一致；启用时除新增关联实现外，原节点、原卡片、原边和原证据逐项相等。
+
+**当前状态：已完成。** 构建工具新增 `source-facts`、`host-explanation-brief` 与 `merge-source-architecture` 三个显式动作：前者在用户授权目录调用本地 CodeGraph 并输出版本化事实包；第二步将最高价值的至多 8 个符号及其关系、行号和限制交给宿主生成解释；最后一步把完整网络、事实包、宿主解释候选和关联实现合成为待确认的 `merged.json`。完整合并至少要包含对应数量的宿主解释，因而不会交付只有目录和符号计数的源码分支。投影卡直接写入签名、受控的上下游关系、行号源码片段与 revision；宿主解释以独立栏目保存。每条外部 CodeGraph 命令有超时和局部降级，失败范围会记录为限制而不会让批次永久停在 queued。合并器会拒绝未就绪或无 revision 的事实包，并校验原图不变量、解释引文和完整 dataset；`inject` 还要求 `sourceArchitectureConfirmed=true`，未确认的源码解释不能进入新应用。
+
+构建顺序如下（均在项目根目录外的隔离任务目录中执行）：
+
+1. `node scripts/knowmap.mjs source-facts --input source-request.json --output source-facts.json`；
+2. `node scripts/knowmap.mjs host-explanation-brief --input source-facts.json --output source-brief.json`；宿主读取该简报、Profile 和原始资料/需求，生成 `hostExplanations` 与可选 `codeEntryLinks`；
+3. `node scripts/knowmap.mjs merge-source-architecture --input full-with-source.json --output merged.json`；
+4. `node scripts/knowmap.mjs validate --input merged.json --output merge-validation.json`；
+5. 用户确认后，在 `merged.json` 写入 `sourceArchitectureConfirmed: true`，再执行原有 `inject`。
+
+### P4-6：真实项目验收与是否扩展的决策
 
 - 用本项目自身和一个外部小型 TypeScript 项目测试连接、上下文问答、知识链接、变更刷新、取消恢复。
 - 度量检索命中率、错误引用率、平均上下文大小、索引耗时和用户确认率。
 - 依据结果决定是否接入影响分析、更多语言或向量检索；任何扩展均须证明能改善“理解设计如何落到代码”，而非仅增加工具数量。
 
 **验收**：形成可复现的验收报告，并只将通过的能力设为默认可用。
+
+**当前状态：已完成验证基座。** `tests/fixtures/codegraph-evaluation/` 提供独立的小型 TypeScript 仓库和人工确认的题目/引文期望；`scripts/codegraph-evaluate.mjs` 对一次或多次真实运行的 JSON 记录生成 JSON 与 Markdown 报告。它计算关键引文全命中率、逐条路径/行号/符号核验后的错误引用率、平均与 P95 上下文 token、首次与增量索引耗时、用户确认率，以及取消/恢复次数。命令：`node scripts/codegraph-evaluate.mjs --expectations tests/fixtures/codegraph-evaluation/expectations.json --runs <真实运行记录.json> --source-root tests/fixtures/codegraph-evaluation/sample-project --output <隔离目录>/codegraph-report.json`。
 
 ## 7. 测试与可靠性要求
 

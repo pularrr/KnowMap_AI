@@ -48,6 +48,29 @@ test("full validation requires explicit MVP acceptance", async () => {
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("source decode selection cannot bypass the build-time explanation merge", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "knowmap-source-decode-gate-"));
+  try {
+    await withProjectModules(async load => {
+      const { LIDAR_TECH_ROUTE_PROFILE: profile } = await load("/plugin/examples/lidar-profile-example.ts");
+      const input = join(directory, "full-with-source.json"), output = join(directory, "validation.json");
+      writeFileSync(input, JSON.stringify({
+        phase: "full", profile, network: {}, confirmedMvp: true,
+        mvpConfirmation: { confirmed: true, approvedBudget: {
+          durationMinutes: profile.initialization.full.rootBudgetMinutes,
+          visitTopicCount: profile.initialization.full.visitTopicCount ?? [80, 300],
+          maxModelCalls: profile.initialization.full.maxModelCalls ?? 4096,
+        } },
+        sourceDecode: { enabled: true },
+      }));
+      await assert.rejects(
+        runKnowmap({ action: "validate", input, output }),
+        /缺少 sourceArchitecture/,
+      );
+    });
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("generated app template derives the title and browser storage keys from APP_CONFIG", () => {
   const page = readFileSync(join(process.cwd(), "templates", "app", "app", "page.tsx"), "utf8");
   const canvas = readFileSync(join(process.cwd(), "templates", "app", "features", "knowledge-graph", "components", "KnowledgeGraphCanvas.tsx"), "utf8");

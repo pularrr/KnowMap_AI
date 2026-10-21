@@ -1,24 +1,28 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { realpath } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
-import type { CodeCitation, CodeGraphIndexState, RepositoryConnection } from "../../core/codegraph/schema";
+import type { CodeCitation, CodeGraphIndexState, CodeGraphRelation, CodeGraphSymbol, RepositoryConnection } from "../../core/codegraph/schema";
 
 const DEFAULT_EXCLUDES = [".git/**", ".env*", "**/*.pem", "**/*.key", "node_modules/**", "dist/**", "build/**", "coverage/**"];
 
 export class CodeGraphUnavailableError extends Error {}
 export class RepositoryAccessError extends Error {}
 
-export type CodeContextBundle = { answer: string; citations: CodeCitation[]; limitations: string[] };
+export type CodeContextSnippet = { citation: CodeCitation; content: string };
+export type CodeContextBundle = { answer: string; citations: CodeCitation[]; snippets: CodeContextSnippet[]; limitations: string[] };
 export type CodeGraphFile = { path: string; language: string; nodeCount: number; size: number };
+export type CodeGraphProjection = { symbols: CodeGraphSymbol[]; relations: CodeGraphRelation[]; snippets?: CodeContextSnippet[]; limitations: string[] };
 
 export interface CodeGraphAdapter {
   indexRepository(connection: RepositoryConnection, signal?: AbortSignal): Promise<{ revision?: string }>;
   syncRepository(connection: RepositoryConnection, signal?: AbortSignal): Promise<{ revision?: string }>;
   getRepositoryStatus(connection: RepositoryConnection): Promise<{ state: CodeGraphIndexState; revision?: string }>;
-  getRelatedContext(connection: RepositoryConnection, question: string, signal?: AbortSignal): Promise<CodeContextBundle>;
+  getRelatedContext(connection: RepositoryConnection, question: string, signal?: AbortSignal, maxNodes?: number): Promise<CodeContextBundle>;
   listFiles(connection: RepositoryConnection, signal?: AbortSignal): Promise<CodeGraphFile[]>;
+  projectFiles(connection: RepositoryConnection, files: readonly CodeGraphFile[], maxSymbols: number, signal?: AbortSignal): Promise<CodeGraphProjection>;
 }
 
 function commandSpec(): { executable: string; prefixArgs: string[] } {
@@ -35,12 +39,23 @@ function runCli(args: string[], cwd: string, signal?: AbortSignal): Promise<stri
   return new Promise((resolveResult, reject) => {
     const spec = commandSpec();
     const child = spawn(spec.executable, [...spec.prefixArgs, ...args], { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CODEGRAPH_TELEMETRY: "0" } });
-    let stdout = "", stderr = "";
+    let stdout = "", stderr = "", settled = false;
+    const timeoutMs = Math.max(1_000, Number(process.env.CODEGRAPH_COMMAND_TIMEOUT_MS ?? 15_000));
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      callback();
+    };
+    const timeout = setTimeout(() => {
+      child.kill();
+      finish(() => reject(new Error(`CodeGraph 命令超时（${timeoutMs}ms）：${args[0]}。本批将保留已有事实，并记录未完成范围。`)));
+    }, timeoutMs);
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.once("error", (error) => reject(new CodeGraphUnavailableError(`CodeGraph 不可用：${error.message}`)));
-    child.once("close", (code) => code === 0 ? resolveResult(stdout) : reject(new Error(`CodeGraph 命令失败（${code ?? "unknown"}）：${stderr || stdout}`)));
-    signal?.addEventListener("abort", () => child.kill(), { once: true });
+    child.once("error", (error) => finish(() => reject(new CodeGraphUnavailableError(`CodeGraph 不可用：${error.message}`))));
+    child.once("close", (code) => finish(() => code === 0 ? resolveResult(stdout) : reject(new Error(`CodeGraph 命令失败（${code ?? "unknown"}）：${stderr || stdout}`))));
+    signal?.addEventListener("abort", () => { child.kill(); finish(() => reject(new Error("CodeGraph 操作已取消。"))); }, { once: true });
   });
 }
 
@@ -68,6 +83,60 @@ type ContextJson = {
   codeBlocks?: Array<{ filePath?: unknown; startLine?: unknown; endLine?: unknown; content?: unknown; nodeName?: unknown }>;
 };
 
+type CliSymbol = {
+  id?: unknown; name?: unknown; kind?: unknown; filePath?: unknown; startLine?: unknown; endLine?: unknown;
+  signature?: unknown; isExported?: unknown; isAsync?: unknown;
+};
+
+function asSymbol(value: CliSymbol): CodeGraphSymbol | undefined {
+  if (typeof value.id !== "string" || typeof value.name !== "string" || typeof value.kind !== "string" || typeof value.filePath !== "string"
+    || typeof value.startLine !== "number") return undefined;
+  return {
+    id: value.id, name: value.name, kind: value.kind, path: value.filePath.replaceAll("\\", "/"),
+    startLine: value.startLine, endLine: typeof value.endLine === "number" ? value.endLine : value.startLine,
+    ...(typeof value.signature === "string" && value.signature ? { signature: value.signature } : {}),
+    ...(typeof value.isExported === "boolean" ? { exported: value.isExported } : {}),
+    ...(typeof value.isAsync === "boolean" ? { asynchronous: value.isAsync } : {}),
+  };
+}
+
+function asRelationTarget(value: unknown): CodeGraphSymbol | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.name !== "string" || typeof item.kind !== "string" || typeof item.filePath !== "string" || typeof item.startLine !== "number") return undefined;
+  return { id: `resolved:${item.filePath}:${item.name}:${item.startLine}`, name: item.name, kind: item.kind, path: item.filePath.replaceAll("\\", "/"), startLine: item.startLine, endLine: item.startLine };
+}
+
+function parseSymbolSearch(raw: string): CodeGraphSymbol[] {
+  try {
+    const values = JSON.parse(raw) as Array<{ node?: CliSymbol }>;
+    return values.flatMap((value) => value.node ? [asSymbol(value.node)].filter((item): item is CodeGraphSymbol => Boolean(item)) : []);
+  } catch { return []; }
+}
+
+function parseRelationResult(raw: string, key: "callers" | "callees" | "affected"): CodeGraphSymbol[] {
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    return Array.isArray(value[key]) ? value[key].flatMap((item) => [asRelationTarget(item)].filter((candidate): candidate is CodeGraphSymbol => Boolean(candidate))) : [];
+  } catch { return []; }
+}
+
+function parseFileOutline(raw: string, path: string): CodeGraphSymbol[] {
+  const symbols: CodeGraphSymbol[] = [];
+  // The symbols-only file outline is compact text. It is used only to find
+  // the canonical JSON symbol record in the next query.
+  const pattern = /^- \`([^\`]+)\` \(([^)]+)\)(?:\s+(.+?))?\s+—\s+:(\d+)$/gm;
+  for (const match of raw.matchAll(pattern)) {
+    const [, name, kind, signature, start] = match;
+    if (!["function", "method", "class", "interface"].includes(kind)) continue;
+    symbols.push({
+      id: "outline:" + path + ":" + name + ":" + start, name, kind, path, startLine: Number(start), endLine: Number(start),
+      ...(signature?.trim() ? { signature: signature.trim() } : {}),
+    });
+  }
+  return symbols;
+}
+
 function parseContextJson(raw: string, revision: string): CodeContextBundle {
   let parsed: ContextJson;
   try { parsed = JSON.parse(raw) as ContextJson; }
@@ -81,7 +150,21 @@ function parseContextJson(raw: string, revision: string): CodeContextBundle {
     typeof parsed.summary === "string" ? parsed.summary : "",
     ...blocks.map((block) => `\n\n【${block.path}:${block.startLine}-${block.endLine}${block.symbol ? ` · ${block.symbol}` : ""}】\n\`\`\`\n${block.content}\n\`\`\``),
   ].filter(Boolean).join("\n");
-  return { answer: text, citations, limitations: citations.length ? [] : ["CodeGraph 未返回可核验代码块，本轮不会将源码作为事实证据。"] };
+  return { answer: text, citations, snippets: blocks.map(({ content, ...citation }) => ({ citation, content })), limitations: citations.length ? [] : ["CodeGraph 未返回可核验代码块，本轮不会将源码作为事实证据。"] };
+}
+
+/** Architecture construction favours the orchestration and persistence path,
+ * rather than mechanically picking files with the most symbols. */
+function architecturePriority(path: string): number {
+  if (/^scripts\/(knowmap|create-app)\./.test(path)) return 0;
+  if (/^server\/codegraph\//.test(path)) return 1;
+  if (/^(server|core)\/agent\//.test(path)) return 2;
+  if (/^(server\/runtime|server\/knowledge|core\/knowledge)\//.test(path)) return 3;
+  if (/^(server\/llm|server\/config)\//.test(path)) return 4;
+  if (/^features\/knowledge-graph\//.test(path)) return 5;
+  if (/^app\/(?:api|page|layout)/.test(path)) return 6;
+  if (/(?:test|spec)\./.test(path)) return 8;
+  return 7;
 }
 
 /** The external executable is isolated here: no route, UI or knowledge agent
@@ -107,8 +190,9 @@ export class LocalCodeGraphAdapter implements CodeGraphAdapter {
     }
   }
 
-  async getRelatedContext(connection: RepositoryConnection, question: string, signal?: AbortSignal): Promise<CodeContextBundle> {
-    const answer = await runCli(["context", "--format", "json", "--max-nodes", "4", question], connection.rootPath, signal);
+  async getRelatedContext(connection: RepositoryConnection, question: string, signal?: AbortSignal, maxNodes = 10): Promise<CodeContextBundle> {
+    const boundedMaxNodes = Math.max(1, Math.min(10, Math.floor(maxNodes)));
+    const answer = await runCli(["context", "--format", "json", "--max-nodes", String(boundedMaxNodes), question], connection.rootPath, signal);
     return parseContextJson(answer, await repositoryRevision(connection.rootPath));
   }
 
@@ -123,12 +207,87 @@ export class LocalCodeGraphAdapter implements CodeGraphAdapter {
       throw new Error("CodeGraph files 未返回 JSON，无法构建源码解读导航分支。");
     }
   }
+
+  /**
+   * Projects only a small, high-value part of the external graph. This is
+   * deliberately not a database dump: CLI relations are facts, while their
+   * architectural meaning remains available for the host explanation stage.
+   */
+  async projectFiles(connection: RepositoryConnection, files: readonly CodeGraphFile[], maxSymbols: number, signal?: AbortSignal): Promise<CodeGraphProjection> {
+    const selected = files
+      .slice()
+      .sort((left, right) => architecturePriority(left.path) - architecturePriority(right.path) || right.nodeCount - left.nodeCount || left.path.localeCompare(right.path))
+      .slice(0, Math.max(1, Math.min(files.length, Math.ceil(maxSymbols / 2))));
+    const limitations: string[] = [];
+    const symbols: CodeGraphSymbol[] = [];
+    for (const file of selected) {
+      let outline: string;
+      try { outline = await runCli(["node", "--file", file.path, "--symbols-only"], connection.rootPath, signal); }
+      catch (error) { limitations.push(`${file.path} 的符号提纲未完成：${error instanceof Error ? error.message : "未知错误"}`); continue; }
+      for (const shallow of parseFileOutline(outline, file.path)) {
+        let canonical: CodeGraphSymbol | undefined;
+        try {
+          const raw = await runCli(["query", "--json", "--limit", "12", shallow.name], connection.rootPath, signal);
+          canonical = parseSymbolSearch(raw).find((candidate) => candidate.path === shallow.path && candidate.name === shallow.name && candidate.startLine === shallow.startLine);
+        } catch (error) { limitations.push(`${shallow.path}:${shallow.startLine} 的完整符号属性未完成，已使用文件提纲事实。`); }
+        symbols.push(canonical ?? shallow);
+        if (symbols.length >= maxSymbols) break;
+      }
+      if (symbols.length >= maxSymbols) break;
+    }
+    const unique = [...new Map(symbols
+      .sort((a, b) => Number(Boolean(b.exported)) - Number(Boolean(a.exported)) || a.path.localeCompare(b.path) || a.startLine - b.startLine)
+      .map((symbol) => [symbol.id, symbol] as const)).values()]
+      .slice(0, Math.max(1, maxSymbols));
+    const relations: CodeGraphRelation[] = [];
+    const snippets: CodeContextSnippet[] = [];
+    for (const symbol of unique) {
+      if (!["function", "method"].includes(symbol.kind)) {
+        limitations.push(symbol.path + ":" + symbol.startLine + " 的 " + symbol.name + " 是 " + symbol.kind + "，当前只对可执行符号投影调用和影响关系。");
+        continue;
+      }
+      // The CLI relation commands resolve by name. Route exports such as GET
+      // and POST are intentionally duplicated throughout a Next.js project;
+      // projecting those matches as facts would manufacture false edges.
+      if (new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "main", "run", "init", "close", "get", "set", "status"]).has(symbol.name)) {
+        limitations.push(symbol.path + ":" + symbol.startLine + " 的 " + symbol.name + " 为通用名称，已跳过名称式关系投影；需由更精确的 CodeGraph 标识符接口支持后再补充。");
+        continue;
+      }
+      let callers = "", callees = "", affected = "";
+      try {
+        [callers, callees, affected] = await Promise.all([
+          runCli(["callers", "--json", "--limit", "12", symbol.name], connection.rootPath, signal),
+          runCli(["callees", "--json", "--limit", "12", symbol.name], connection.rootPath, signal),
+          runCli(["impact", "--json", "--depth", "2", symbol.name], connection.rootPath, signal),
+        ]);
+      } catch (error) { limitations.push(`${symbol.path}:${symbol.startLine} 的调用/影响查询未完成；不会凭空生成关系。`); }
+      const ambiguity = "当前 CLI 按符号名查询；同名符号可能需要在宿主解释时结合文件路径核验。";
+      for (const target of parseRelationResult(callers, "callers")) relations.push({ kind: "CALLED_BY", from: symbol, to: target, limitation: ambiguity });
+      for (const target of parseRelationResult(callees, "callees")) relations.push({ kind: "CALLS", from: symbol, to: target, limitation: ambiguity });
+      for (const target of parseRelationResult(affected, "affected")) {
+        if (target.id !== symbol.id && !(target.path === symbol.path && target.startLine === symbol.startLine)) relations.push({ kind: "AFFECTS", from: symbol, to: target, limitation: ambiguity });
+      }
+      if (snippets.length < 8) {
+        try {
+          const context = await this.getRelatedContext(connection, `${symbol.name} ${symbol.path}`, signal);
+          const matching = context.snippets.find((snippet) => snippet.citation.path === symbol.path && snippet.citation.startLine <= symbol.startLine && snippet.citation.endLine >= symbol.startLine) ?? context.snippets[0];
+          if (matching) snippets.push(matching);
+        } catch (error) { limitations.push(`${symbol.path}:${symbol.startLine} 的局部源码片段未完成；可稍后重新投影。`); }
+      }
+    }
+    if (!unique.length) limitations.push("本批文件未从 CodeGraph 检索到可投影的函数、方法、类或接口。");
+    return { symbols: unique, relations, snippets, limitations };
+  }
 }
 
-export async function validateRepositoryRoot(input: string): Promise<string> {
+export async function validateRepositoryRoot(input: string, explicitlyAuthorizedRoots: readonly string[] = []): Promise<string> {
   if (!input || !existsSync(input)) throw new RepositoryAccessError("仓库目录不存在。");
   const root = await realpath(input);
-  const configuredRoots = (process.env.CODEGRAPH_ALLOWED_ROOTS ?? process.cwd()).split(";").filter(Boolean).map((item) => resolve(/* turbopackIgnore: dynamic user-configured path */ item));
+  if (!(await stat(root)).isDirectory()) throw new RepositoryAccessError("源码仓库必须是目录。");
+  const configuredRoots = await Promise.all([...(process.env.CODEGRAPH_ALLOWED_ROOTS ?? process.cwd()).split(";").filter(Boolean), ...explicitlyAuthorizedRoots]
+    .map(async (item) => existsSync(item)
+      ? await realpath(item)
+      : resolve(/* turbopackIgnore: dynamic user-configured path */ item)));
   const permitted = configuredRoots.some((allowed) => root === allowed || root.startsWith(`${allowed}${sep}`));
   if (!permitted) throw new RepositoryAccessError("该目录不在 CODEGRAPH_ALLOWED_ROOTS 允许范围内。");
   return root;

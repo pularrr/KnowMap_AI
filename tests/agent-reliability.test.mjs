@@ -60,6 +60,21 @@ test("identical imported paragraphs never produce duplicate claim operations", (
   assert.equal(claimIds.length, new Set(claimIds).size);
 });
 
+test("unresolvable research hierarchy is quarantined while valid operations remain previewable", () => {
+  const result = researchBuild.operationsFromResearchWithQuarantine({
+    answer: "已产生部分成果", converged: false, gaps: [],
+    proposal: { summary: "partial", rationale: "", evidence: [], cardBlocks: [], relations: [
+      { sourceId: "有效节点", targetId: "不存在的节点", type: "PART_OF", rationale: "invalid" },
+    ], newNodes: [
+      { canonicalName: "有效节点", shortFact: "可写入", nodeRole: "entity", nodeType: "concept", parentId: "core", blocks: [] },
+      { canonicalName: "异常节点", shortFact: "不可写入", nodeRole: "entity", nodeType: "concept", parentId: "missing-parent", blocks: [] },
+    ] },
+  }, neutralDataset, "root");
+  assert.ok(result.operations.some((operation) => operation.kind === "upsert-node" && operation.node.canonicalName === "有效节点"));
+  assert.ok(result.quarantined.some((item) => item.label === "异常节点"));
+  assert.ok(result.quarantined.some((item) => item.kind === "relation"));
+});
+
 test("summary de-duplication context contains only directory, target route, and peer layer", () => {
   const dataset = structuredClone(neutralDataset);
   dataset.nodes.push({ ...dataset.nodes[2], id: "peer", canonicalName: "同层概念", primaryParentId: "core", level: 2 });

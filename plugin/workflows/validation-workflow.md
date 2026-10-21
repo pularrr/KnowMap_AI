@@ -16,7 +16,24 @@ node scripts/knowmap.mjs validate --input work/reviewed.json --output work/revie
 ```
 结构错误的命令返回非0。报告 valid:true 只表示结构合格，不能证明事实正确。
 
-## 2. 创建并注入
+## 2. 源码解读的构建期合并（仅用户已选择时）
+
+若用户选择源码解读，`full.json`/`reviewed.json` 必须带有 `sourceDecode: { "enabled": true }`。先由用户授权源码目录，在隔离目录依次生成事实包、解释简报和合并结果：
+
+```sh
+node scripts/knowmap.mjs source-facts --input work/source-request.json --output work/source-facts.json
+node scripts/knowmap.mjs host-explanation-brief --input work/source-facts-wrapper.json --output work/source-brief.json
+```
+
+宿主读取 `source-brief.json` 中的 `targets`。每一个 target 都必须有一条 `hostExplanations`：引用对应路径、行号、revision，并说明模块职责、实现机制、上下游协作、项目定位及必要风险。随后将 `profile`、`network`、`sourceDecode`、`sourceFacts`、`hostExplanations` 与可选 `codeEntryLinks` 写入 `work/source-merge-input.json`：
+
+```sh
+node scripts/knowmap.mjs merge-source-architecture --input work/source-merge-input.json --output work/merged.json
+```
+
+合并失败表示解释覆盖、引文、原图不变量或结构校验失败；不得退回普通 `reviewed.json` 注入。用户审阅事实与解释后，在 `merged.json` 设置 `sourceArchitectureConfirmed: true`，它成为下节的注入输入。
+
+## 3. 创建并注入
 
 确保 work/profile.json 与 reviewed.json 中的 profile 完全一致。若 Profile 在审查阶段改变，应返回 MVP 确认。
 ```sh
@@ -24,11 +41,18 @@ node scripts/create-app.mjs --profile-file work/profile.json --name my-map --out
 node scripts/knowmap.mjs inject --input work/reviewed.json --output work/my-map
 ```
 
+若启用了源码解读，则改为：
+
+```sh
+node scripts/knowmap.mjs validate --input work/merged.json --output work/merged-validation.json
+node scripts/knowmap.mjs inject --input work/merged.json --output work/my-map
+```
+
 脚手架复用模板 UI 和当前共享引擎，生成 profiles/active.json、active.ts 和 app/config.ts。输出目录已存在、Profile 缺失或不兼容时拒绝创建。
 
 注入必须在首次启动应用前运行。inject 使用 RuntimeKnowledgeRepository 创建 state/checksum 封装并回读。已有 knowledge-state.json 或备份时拒绝覆盖；如需更新已运行应用，使用应用内研究提案和确认流程。
 
-## 3. 在产物目录验收
+## 4. 在产物目录验收
 
 ```sh
 npm install
@@ -38,7 +62,7 @@ npm run build
 npm run dev
 ```
 
-逐项记录真实结果：页面显示所选主题；根和域符合 Profile；点击节点卡片有正文；图谱缩放/拖动；Markdown 表格和 LaTeX；字号修改与刷新保存；离线回答；配置提供商后的在线聊天、深搜和资料导入。检查 /api/knowledge 返回正确节点数。
+逐项记录真实结果：页面显示所选主题；根和域符合 Profile；点击节点卡片有正文；图谱缩放/拖动；Markdown 表格和 LaTeX；字号修改与刷新保存；离线回答；配置提供商后的在线聊天、深搜和资料导入。检查 /api/knowledge 返回正确节点数。启用源码解读时，额外检查至少一个关键符号卡同时出现“源码事实/签名或调用关系”和“宿主解释：模块职责、实现机制、上下游协作、项目定位”；只有“源码定位”的交付不通过。
 
 原始项目回归另执行 npm test 和 npm run test:plugin。生成应用 npm test 使用通用 Profile/状态往返测试，不用固定 FMCW 节点名称作为其他主题的通过标准。
 

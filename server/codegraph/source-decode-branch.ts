@@ -3,14 +3,15 @@ import type { AgentEdgeRecord } from "../../core/agent/contracts";
 import { applyOperations, createProjectionDiff, deterministicId } from "../../core/agent/graph-operations";
 import { datasetToAgentGraph } from "../../core/knowledge/portable-bundle";
 import type { KnowledgeDataset, KnowledgeNode } from "../../core/knowledge/schema";
-import type { CodeGraphFile } from "./adapter";
+import type { CodeGraphFile, CodeGraphProjection } from "./adapter";
 import type { RepositoryConnection } from "../../core/codegraph/schema";
-import type { CodeCitation } from "../../core/codegraph/schema";
+import type { CodeCitation, CodeGraphSymbol } from "../../core/codegraph/schema";
 
 const sourceBranchId = (repositoryId: string) => "source-decode-" + repositoryId;
 const repositoryNodeId = (repositoryId: string) => "source-repository-" + repositoryId;
 const directoryNodeId = (repositoryId: string, path: string) => deterministicId("source-directory", { repositoryId, path });
 const fileNodeId = (repositoryId: string, path: string) => deterministicId("source-file", { repositoryId, path });
+const symbolNodeId = (repositoryId: string, symbol: Pick<CodeGraphSymbol, "path" | "name" | "startLine">) => deterministicId("source-symbol", { repositoryId, path: symbol.path, symbol: symbol.name, startLine: symbol.startLine });
 
 function sourceNode(input: Omit<KnowledgeNode, "aliases" | "tags" | "status">): KnowledgeNode {
   return { ...input, aliases: [], tags: ["source-decode", "codegraph-fact"], status: "reviewed" };
@@ -109,7 +110,7 @@ export function buildSourceSymbolPatch(dataset: KnowledgeDataset, repository: Re
     const fileId = fileNodeId(repository.id, citation.path);
     const file = dataset.nodes.find((item) => item.id === fileId);
     if (!file) continue;
-    const id = deterministicId("source-symbol", { repositoryId: repository.id, path: citation.path, symbol: citation.symbol, startLine: citation.startLine, endLine: citation.endLine });
+    const id = symbolNodeId(repository.id, { path: citation.path, name: citation.symbol, startLine: citation.startLine });
     const symbol = sourceNode({
       id, canonicalName: citation.symbol, shortFact: "CodeGraph 已定位的源码符号：" + citation.path + " 第 " + citation.startLine + "–" + citation.endLine + " 行。",
       nodeRole: "entity", nodeType: "component", domainId: root.domainId, visualBranch: "system",
@@ -134,5 +135,149 @@ export function buildSourceSymbolPatch(dataset: KnowledgeDataset, repository: Re
     operations,
     projectionDiff: createProjectionDiff(snapshot, projected),
     builtBy: "build-agent",
+  };
+}
+
+function symbolCitation(symbol: CodeGraphSymbol, revision: string): CodeCitation {
+  const text = [symbol.kind, symbol.name, symbol.signature ?? "", symbol.path, symbol.startLine, symbol.endLine].join("\n");
+  return {
+    path: symbol.path, symbol: symbol.name, startLine: symbol.startLine, endLine: symbol.endLine, revision,
+    contentHash: deterministicId("codegraph-symbol-fact", text), source: "codegraph-fact",
+  };
+}
+
+/** Builds a bounded symbol/call/impact projection from CodeGraph facts.
+ * It intentionally contains no LLM explanation: that belongs to a separate
+ * host-authored candidate patch and therefore can never overwrite a fact. */
+export function buildSourceProjectionPatch(dataset: KnowledgeDataset, repository: RepositoryConnection, projection: CodeGraphProjection): GraphPatch | undefined {
+  const root = dataset.nodes.find((item) => item.primaryParentId === null);
+  if (!root || !projection.symbols.length) return undefined;
+  const operations: GraphOperation[] = [];
+  const known = new Set(dataset.nodes.map((node) => node.id));
+  const snippets = projection.snippets ?? [];
+  const isDerivativeCopy = (path: string) => /^(templates|examples)\//.test(path);
+  const relationFactsFor = (symbol: CodeGraphSymbol) => {
+    const matched = projection.relations
+    .filter((relation) => relation.from.path === symbol.path && relation.from.name === symbol.name && relation.from.startLine === symbol.startLine)
+    // The KnowMap source repository contains distributable templates and
+    // examples. For a production-source symbol, their duplicate names are not
+    // useful call facts and make the card misleadingly noisy.
+    .filter((relation) => isDerivativeCopy(symbol.path) || !isDerivativeCopy(relation.to.path));
+    const lines = matched
+    .map((relation) => {
+      const label = relation.kind === "CALLS" ? "调用" : relation.kind === "CALLED_BY" ? "被调用于" : "影响";
+      return `${label}：${relation.to.name}（${relation.to.path}:${relation.to.startLine}）${relation.limitation ? `；范围说明：${relation.limitation}` : ""}`;
+    });
+    return [...lines.slice(0, 12), ...(lines.length > 12 ? [`另有 ${lines.length - 12} 条关系未在卡片展开；可通过源码问答继续定位。`] : [])];
+  };
+  const symbolsByFile = new Map<string, CodeGraphSymbol[]>();
+  for (const symbol of projection.symbols) {
+    const grouped = symbolsByFile.get(symbol.path) ?? [];
+    grouped.push(symbol);
+    symbolsByFile.set(symbol.path, grouped);
+  }
+  const ensureSymbol = (symbol: CodeGraphSymbol) => {
+    const id = symbolNodeId(repository.id, symbol);
+    const detail = [
+      "种类：" + symbol.kind + "；路径：" + symbol.path + " 第 " + symbol.startLine + "–" + symbol.endLine + " 行。",
+      symbol.signature ? "签名：" + symbol.signature : "",
+      symbol.exported === true ? "该符号由文件导出。" : "",
+      symbol.asynchronous === true ? "该符号为异步实现。" : "",
+    ].filter(Boolean).join("\n");
+    const snippet = snippets.find((item) => item.citation.path === symbol.path && item.citation.startLine <= symbol.startLine && item.citation.endLine >= symbol.startLine);
+    const relationFacts = relationFactsFor(symbol);
+    const factBlocks = [
+      { type: "definition" as const, title: "源码事实", text: detail },
+      { type: "inputs_outputs" as const, title: "签名与接口", text: symbol.signature ?? "CodeGraph 未提供函数签名。" },
+      ...(relationFacts.length ? [{ type: "procedure" as const, title: "CodeGraph 上下游关系", text: relationFacts.join("\n") }] : [{ type: "procedure" as const, title: "CodeGraph 上下游关系", text: "本次受控投影未返回该符号的调用或影响关系；这不代表该关系不存在。" }]),
+      ...(snippet ? [{ type: "code" as const, title: "CodeGraph 源码片段", language: symbol.path.endsWith(".ts") || symbol.path.endsWith(".tsx") ? "typescript" as const : "text" as const, text: "路径：" + snippet.citation.path + " 第 " + snippet.citation.startLine + "–" + snippet.citation.endLine + " 行；revision：" + snippet.citation.revision + "。", code: snippet.content }] : []),
+    ];
+    if (known.has(id)) {
+      // A construction-time source branch may already contain navigation-only
+      // symbols. A later fact batch must enrich those cards, not silently skip
+      // them just because their deterministic node ID already exists.
+      const current = dataset.cards.find((card) => card.nodeId === id);
+      if (current) operations.push({ kind: "upsert-card", card: {
+        ...structuredClone(current),
+        blocks: [...current.blocks.filter((block) => !["源码事实", "签名与接口", "CodeGraph 上下游关系", "CodeGraph 源码片段"].includes(block.title)), ...factBlocks],
+        revision: current.revision + 1,
+      } });
+      return id;
+    }
+    const file = dataset.nodes.find((node) => node.id === fileNodeId(repository.id, symbol.path));
+    if (!file) return undefined;
+    const citation = symbolCitation(symbol, repository.revision ?? "working-tree");
+    const node = sourceNode({
+      id, canonicalName: symbol.name, shortFact: "CodeGraph 已定位的 " + symbol.kind + "：" + symbol.path + " 第 " + symbol.startLine + "–" + symbol.endLine + " 行。",
+      nodeRole: "entity", nodeType: "component", domainId: root.domainId, visualBranch: "system",
+      primaryParentId: file.id, level: file.level + 1, order: symbol.startLine,
+    });
+    operations.push(
+      { kind: "upsert-node", node },
+      { kind: "upsert-card", card: { nodeId: id, headline: symbol.name, blocks: factBlocks, formulaIds: [], evidenceIds: [], revision: 1 } },
+      { kind: "upsert-edge", edge: partOf(id, file.id, "CodeGraph 将该符号定位在此文件范围内。") },
+    );
+    known.add(id);
+    return id;
+  };
+  for (const symbol of projection.symbols) ensureSymbol(symbol);
+  // File cards remain useful before users enter a symbol: expose the bounded,
+  // architecture-prioritized symbol projection at the file level as well.
+  for (const [path, fileSymbols] of symbolsByFile) {
+    const fileId = fileNodeId(repository.id, path);
+    const existing = dataset.cards.find((card) => card.nodeId === fileId);
+    if (!existing) continue;
+    const listed = fileSymbols
+      .sort((left, right) => left.startLine - right.startLine)
+      .slice(0, 12)
+      .map((symbol) => `${symbol.kind} ${symbol.name}（第 ${symbol.startLine}–${symbol.endLine} 行）${symbol.signature ? `：${symbol.signature}` : ""}`)
+      .join("\n");
+    operations.push({ kind: "upsert-card", card: {
+      ...structuredClone(existing),
+      blocks: [...existing.blocks.filter((block) => block.title !== "CodeGraph 已投影的关键符号"), { type: "procedure", title: "CodeGraph 已投影的关键符号", text: listed }],
+      revision: existing.revision + 1,
+    } });
+  }
+  for (const relation of projection.relations) {
+    if (!isDerivativeCopy(relation.from.path) && isDerivativeCopy(relation.to.path)) continue;
+    const fromId = ensureSymbol(relation.from), toId = ensureSymbol(relation.to);
+    if (!fromId || !toId || fromId === toId) continue;
+    const edgeType = relation.kind === "AFFECTS" ? "AFFECTS" : relation.kind;
+    const edge: AgentEdgeRecord & { weight: number; status: "reviewed" } = {
+      id: deterministicId("source-relation", { repositoryId: repository.id, kind: relation.kind, fromId, toId }),
+      sourceId: fromId, targetId: toId, type: edgeType, rationale: "CodeGraph " + (relation.kind === "CALLS" ? "调用关系" : relation.kind === "CALLED_BY" ? "调用者关系" : "影响分析") + "事实。" + (relation.limitation ? " 注意：" + relation.limitation : ""),
+      weight: 1, status: "reviewed", evidenceIds: [],
+    };
+    operations.push({ kind: "upsert-edge", edge });
+  }
+  if (!operations.length) return undefined;
+  const snapshot = { ...datasetToAgentGraph(dataset), revision: dataset.revision };
+  const projected = applyOperations(snapshot, operations, dataset.revision + 1);
+  return {
+    id: deterministicId("source-projection-patch", { repositoryId: repository.id, baseRevision: dataset.revision, revision: repository.revision, symbols: projection.symbols, relations: projection.relations }),
+    proposalId: deterministicId("source-projection-proposal", { repositoryId: repository.id, symbols: projection.symbols, relations: projection.relations }),
+    baseRevision: dataset.revision, summary: "投影 CodeGraph 符号与调用关系：" + repository.displayName,
+    rationale: "仅写入 CodeGraph 返回的符号、调用者、被调用者与影响范围事实；不包含模型解释，也不修改原项目知识节点。",
+    evidence: projection.symbols.map((symbol) => ({ id: deterministicId("codegraph-symbol-evidence", symbol), title: symbol.name, source: symbol.path, locator: repository.revision, note: "第 " + symbol.startLine + "–" + symbol.endLine + " 行；" + symbol.kind })),
+    operations, projectionDiff: createProjectionDiff(snapshot, projected), builtBy: "build-agent",
+  };
+}
+
+/** Removes only earlier relation projections made before name-collision
+ * filtering. Navigation nodes, source symbols and original knowledge stay. */
+export function buildSourceRelationRepairPatch(dataset: KnowledgeDataset, repository: RepositoryConnection): GraphPatch | undefined {
+  const sourceIds = new Set(dataset.nodes.filter((node) => node.tags.includes("source-decode")).map((node) => node.id));
+  const operations: GraphOperation[] = dataset.edges
+    .filter((edge) => sourceIds.has(edge.sourceId) && ["CALLS", "CALLED_BY", "AFFECTS"].includes(edge.type))
+    .map((edge) => ({ kind: "remove-edge" as const, edgeId: edge.id }));
+  if (!operations.length) return undefined;
+  const snapshot = { ...datasetToAgentGraph(dataset), revision: dataset.revision };
+  const projected = applyOperations(snapshot, operations, dataset.revision + 1);
+  return {
+    id: deterministicId("source-relation-repair", { repositoryId: repository.id, baseRevision: dataset.revision, removed: operations }),
+    proposalId: deterministicId("source-relation-repair-proposal", { repositoryId: repository.id, operations }),
+    baseRevision: dataset.revision, summary: "修复过宽的 CodeGraph 名称式关系投影：" + repository.displayName,
+    rationale: "仅移除旧版本对 GET/POST 等通用符号的可能误匹配关系；文件、符号和原知识图保持不变。",
+    evidence: [], operations, projectionDiff: createProjectionDiff(snapshot, projected), builtBy: "build-agent",
   };
 }
