@@ -62,7 +62,7 @@ export async function matchClaimsToGraph(
   let searchQueries: string[] = [];
   try {
     const searchPlan = await provider.createResponse({
-      instructions: `你是知识检索 Agent。面对一批外部资料声明，先规划如何在知识图谱中检索验证。图谱中的节点表达 FMCW 雷达领域概念（如"FMCW雷达"、"MIMO"、"距离分辨率"、"恒虚警检测"等）。\n只输出一个 JSON 数组，不要 Markdown：\n["检索词1","检索词2",...]\n最多 5 个检索词，覆盖声明中的核心实体。`,
+      instructions: `你是知识检索 Agent。面对一批外部资料声明，先规划如何在知识图谱中检索验证。依据外部声明和当前图谱的主题选择术语、同义词与概念上位词。\n只输出一个 JSON 数组，不要 Markdown：\n["检索词1","检索词2",...]\n最多 5 个检索词，覆盖声明中的核心实体。`,
       messages: [{ role: "user", content: `当前节点：${currentName}（id=${currentNodeId}）\n待检索声明：\n${JSON.stringify(claimsJson)}` }],
       tools: [],
       maxOutputTokens: 1_024,

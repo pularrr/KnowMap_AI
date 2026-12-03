@@ -4,7 +4,7 @@
  * P3-2 Step 7 会完善为完整的加载器（支持运行时切换 Profile、注入到应用各层）。
  * 当前 Step 1 只提供基础结构：加载指定 Profile、获取域定义、获取验证配置。
  *
- * FMCW 基线零退化：现有代码不使用 ProfileLoader 时，仍然使用硬编码配置。
+ * Knowledge 基线零退化：现有代码不使用 ProfileLoader 时，仍然使用硬编码配置。
  */
 
 import type { TaskProfile } from "../../plugin/contracts/task-profile";
@@ -157,5 +157,5 @@ export class ProfileLoader {
 export const defaultProfileLoader = new ProfileLoader(ACTIVE_PROFILE.id);
 
 /**
- * 便捷函数：获取 FMCW Profile
+ * 便捷函数：获取 Knowledge Profile
  */

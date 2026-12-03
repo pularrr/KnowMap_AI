@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 选择 Profile：优先使用传入的 customProfile，其次根据 profileId 加载，最后使用 FMCW 默认
+    // 选择 Profile：优先使用传入的 customProfile，其次根据 profileId 加载，最后使用 通用默认
     let profile: TaskProfile;
     if (customProfile) {
       profile = customProfile;

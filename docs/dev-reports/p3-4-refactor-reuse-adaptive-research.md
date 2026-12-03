@@ -1,4 +1,4 @@
-# P3-4 重构开发报告：KnowledgeGenerator 真正复用 FMCW 的 adaptive-research
+# P3-4 开发报告：KnowledgeGenerator 复用自适应研究
 
 **日期**：2026-09-05
 **Commit**：822b5dc
@@ -8,10 +8,8 @@
 
 ## 1. 问题背景
 
-P3-4 KnowledgeGenerator 最初实现了一套"阉割版 ReAct"机制，没有复用 FMCW 成熟的 `adaptive-research`。具体问题：
-
-| 问题 | 阉割版实现 | FMCW 成熟实现 |
-|------|-----------|---------------|
+| 问题 | 原实现 | 共享研究实现 |
+| --- | --- | --- |
 | ReAct 循环 | 全局轮次上限，单轮新增<2就收敛 | 逐节点 ReAct 重置，自适应预算 |
 | 上下文管理 | 无 | compactObservation + rollingContext |
 | 分布式子调用 | 简单拆分 | gaps>3 或 newNodes>8 时触发，每组2个gap |
@@ -28,7 +26,6 @@ P3-4 KnowledgeGenerator 最初实现了一套"阉割版 ReAct"机制，没有复
 
 ### 2.1 adaptive-research.ts 改造
 
-**目标**：让 `collectAdaptiveResearch` 支持 Profile 注入，未提供 Profile 时使用 FMCW 默认值（保证零退化）。
 
 **改动**：
 1. 新增 `profile?: TaskProfile` 参数
@@ -55,7 +52,6 @@ P3-4 KnowledgeGenerator 最初实现了一套"阉割版 ReAct"机制，没有复
    - Step 1：初始化网络（根节点 + 域节点骨架）
    - Step 2：转换为 KnowledgeDataset
    - Step 3：根据模式设置预算覆盖（MVP 5分钟，完整开发 25-35分钟）
-   - Step 4：调用 `collectAdaptiveResearch`（真正复用 FMCW 的 ReAct 机制）
    - Step 5：把 ResearchDocument 合并到 KnowledgeNetwork
    - Step 6：最终校验（结构校验 + 节点粒度审查）
 
@@ -93,7 +89,7 @@ KnowledgeGenerator.generate()
 KnowledgeGenerator.generate()
   ├─ initializeNetwork() → 根节点 + 所有域节点骨架
   ├─ networkToDataset() → 转换为 KnowledgeDataset
-  ├─ collectAdaptiveResearch() ← 真正复用 FMCW 核心
+  ├─ collectAdaptiveResearch()
   │   ├─ 逐节点 ReAct 重置（每个节点独立的观察/行动循环）
   │   ├─ 自适应预算（节点数少时提高react次数，新增多时延长检索）
   │   ├─ 上下文管理（compactObservation + rollingContext）
@@ -137,10 +133,8 @@ node --test tests/agent-reliability.test.mjs
 5. Build materializes more than two nodes, resolves new parents, preserves cards and uses existing SVG columns
 6. **adaptive ReAct resets minimum observations for every visited topic and uses larger sparse-graph budgets** ← 验证 adaptive-research 核心机制
 
-### 4.3 FMCW 零退化验证
 
 - adaptive-research.ts 未提供 profile 时，使用 `CARD_SECTION_CATALOG` 和 `DEFAULT_REACT_PROMPT`（与原硬编码完全一致）
-- FMCW 调用点（online-agent-service.ts）未传入 profile，行为不变
 - 6项自动化测试全部通过，包括 adaptive-research 相关测试
 
 ---
@@ -149,9 +143,7 @@ node --test tests/agent-reliability.test.mjs
 
 ### 5.1 为什么用适配函数而不是直接改 KnowledgeNetwork？
 
-KnowledgeDataset 是 FMCW 的核心数据结构，类型复杂（包含 domains/nodes/cards/formulas/edges，每个类型都有多个必填字段）。直接改 KnowledgeNetwork 会影响整个项目的其他模块。
 
-适配函数 `networkToDataset` 和 `mergeResearchToNetwork` 作为隔离层，既复用了 FMCW 的核心逻辑，又保持了 KnowledgeGenerator 的接口简洁。
 
 ### 5.2 为什么 initializeNetwork 要创建域节点骨架？
 
@@ -169,15 +161,12 @@ MVP 预算覆盖：
 - maxDurationMs: 5分钟
 - minRounds/initialRounds/maxNodeRounds: 降低轮次
 
-### 5.4 为什么保留 validateNetwork 而不是复用 FMCW 的 validation.ts？
 
-FMCW 的 `validation.ts` 是针对 KnowledgeDataset 的完整校验，包含域数量、视觉分支、根节点唯一性等复杂规则。KnowledgeGenerator 的 KnowledgeNetwork 是简化版数据结构，不适合直接套用。
 
 `validateNetwork` 是轻量级校验，聚焦于：
 - 结构完整性（边端点存在）
 - 节点粒度（多概念节点、名称过长、摘要过长、problem混入解决方法）
 
-这些是 KnowledgeGenerator 最关心的问题，与 FMCW 的完整校验形成互补。
 
 ---
 

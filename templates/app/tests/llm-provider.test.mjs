@@ -40,7 +40,7 @@ test("plain Responses API text and usage are normalized without exposing the key
         output: [{
           type: "message",
           role: "assistant",
-          content: [{ type: "output_text", text: "FMCW answer" }],
+          content: [{ type: "output_text", text: "Knowledge answer" }],
         }],
         usage: {
           input_tokens: 14,
@@ -67,7 +67,7 @@ test("plain Responses API text and usage are normalized without exposing the key
   assert.equal(captured.body.base_url, undefined);
   assert.equal(captured.body.model, "test-model");
   assert.equal(captured.body.max_output_tokens, 512);
-  assert.equal(result.text, "FMCW answer");
+  assert.equal(result.text, "Knowledge answer");
   assert.equal(result.session.previousResponseId, "resp_text");
   assert.deepEqual(result.usage, {
     inputTokens: 14,
@@ -268,9 +268,9 @@ test("tool_choice rejection is retried once without tool_choice", async () => {
 test("streaming responses yield text deltas and a completed result", async () => {
   const encoder = new TextEncoder();
   const chunks = [
-    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"FMCW "}\n\n',
-    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"radar"}\n\n',
-    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_s1","model":"test-model","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FMCW radar"}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}\n\n',
+    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Knowledge "}\n\n',
+    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"graph"}\n\n',
+    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_s1","model":"test-model","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Knowledge graph"}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}\n\n',
   ];
   let capturedBody;
   const provider = llm.createConfiguredLlmProvider({
@@ -288,8 +288,8 @@ test("streaming responses yield text deltas and a completed result", async () =>
     else if (event.type === "error") throw event.error;
   }
   assert.equal(capturedBody.stream, true);
-  assert.deepEqual(deltas, ["FMCW ", "radar"]);
-  assert.equal(doneResult.text, "FMCW radar");
+  assert.deepEqual(deltas, ["Knowledge ", "graph"]);
+  assert.equal(doneResult.text, "Knowledge graph");
   assert.equal(doneResult.session.previousResponseId, "resp_s1");
   assert.equal(doneResult.usage.totalTokens, 15);
 });

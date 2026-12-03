@@ -4,7 +4,6 @@
 
 ## 问题分析
 
-一次非 FMCW 生成实践暴露了四类系统问题：构建文档仍允许调用项目 ProfileDesigner/KnowledgeGenerator，从而可能读取已配置 DeepSeek；13栏目被误当成每个任务的固定完整模板；中间文件可写进 KnowMap 项目；生成模板仍有 `fmcw` 根节点回退和 URL 深链加载时序残留。此外，code 栏目的正文契约是 `code` 字段而非普通 `text`。
 
 ## 修正
 
@@ -12,7 +11,6 @@
 - Skill、三个工作流和生成提示词统一规定：构建期不读取、不测试、不调用项目 DeepSeek/其他 Provider。API Key 只在应用交付后由用户配置。
 - 13栏目定义为当前 UI 支持的候选分类词表。每个 Profile 由宿主按任务选择子集，definition 唯一通用必选，不再要求每节点5项或填满13项。
 - `create-app.mjs` 硬性拒绝项目根目录内的输出。Profile、批次、校验报告和生成应用必须位于项目外的新隔离目录。
-- 修复画布、卡片和页面对 `fmcw` 根 ID 的硬编码回退；URL 节点参数在运行时数据加载后再应用；生成的 JSON Profile 使用 `as unknown as TaskProfile`，避免元组字段推断失败。
 - Codex 插件提供发现 Skill；DSH 适配器只注册无 Provider 的示例、校验、脚手架和注入工具，并强制项目外 outputRoot。
 
 ## 明确边界

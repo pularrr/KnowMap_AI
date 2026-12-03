@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { LlmServerConfig, processLlmEnvironment, type LlmEnvironment, type PublicLlmConfig } from "./llm-config";
 
 type StoredLlmConfig = {
-  schemaVersion: "fmcw-llm-config/1";
+  schemaVersion: "knowmap-llm-config/1";
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -64,7 +64,7 @@ export class RuntimeLlmConfigStore {
     };
     const validated = new LlmServerConfig(candidate);
     const file: StoredLlmConfig = {
-      schemaVersion: "fmcw-llm-config/1",
+      schemaVersion: "knowmap-llm-config/1",
       apiKey: apiKey!,
       baseUrl: validated.baseUrl,
       model: validated.model,
@@ -81,7 +81,7 @@ export class RuntimeLlmConfigStore {
     if (!existsSync(this.filePath)) return undefined;
     try {
       const value = JSON.parse(readFileSync(this.filePath, "utf8")) as StoredLlmConfig;
-      return value.schemaVersion === "fmcw-llm-config/1" ? value : undefined;
+      return value.schemaVersion === "knowmap-llm-config/1" || value.schemaVersion === "fmcw-llm-config/1" ? value : undefined;
     } catch {
       return undefined;
     }

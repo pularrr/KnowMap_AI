@@ -2,16 +2,26 @@
 
 输入：隔离任务目录中的 mvp.json 与用户对该版本的明确确认。输出：同一隔离目录中的 full.json。读取 [完整开发提示词](../prompts/full-development-prompt.md)。
 
-只有在用户明确验收 MVP 及预算后，宿主 LLM 才能接续 MVP 编写完整 `{phase:"full",topic,profile,network,generatedBy:"host-llm",confirmedMvp:true,mvpConfirmation:{confirmed:true,approvedBudget:{durationMinutes,visitTopicCount,maxModelCalls},...}}`。缺少任一预算项或明确验收时必须停留在 MVP 展示阶段。禁止调用 `knowmap.mjs full`、项目 KnowledgeGenerator、DeepSeek 配置或任何项目内 Provider。只调用确定性校验：
+只有在用户明确验收 MVP 及预算后，宿主 LLM 才能接续 MVP 编写完整 `{phase:"full",topic,profile,network,generatedBy:"host-llm",confirmedMvp:true,mvpConfirmation:{confirmed:true,approvedBudget:{durationMinutes,visitTopicCount,maxModelCalls},...}}`。缺少任一预算项或明确验收时，必须停留在 MVP 展示阶段。禁止调用 `knowmap.mjs full`、项目 KnowledgeGenerator、DeepSeek 配置或任何项目内 Provider。只调用确定性校验：
 ```sh
 node scripts/knowmap.mjs validate --input <隔离任务目录>/full.json --output <隔离任务目录>/full-validation.json
 ```
 
-full 必须继承已确认 Profile 和 MVP，不重新初始化知识树。宿主可分批编写节点、卡片和关系，但每批先按 [先总后分的层级构造法](../references/hierarchy-construction.md) 审查无卡片骨架，再按 [知识卡语义与内容判定](../references/knowledge-card-semantics.md) 扩写卡片并保存到隔离目录，最后统一合并校验。
+full 必须继承已确认 Profile 和 MVP，不重新初始化知识树。宿主逐节点执行 [统一逐节点分析循环](../references/node-analysis-loop.md)：先做不受栏目缺口限制的基线分析并归档理论/应用/其他知识，再规划必要骨架，最后围绕具体缺口饱满深挖并去重。宿主可分批编写节点、卡片和关系；每批同时按 [先总后分的层级构造法](../references/hierarchy-construction.md) 与 [知识卡语义与内容判定](../references/knowledge-card-semantics.md) 审查并保存，最后统一合并校验。
 
-维护明确的待扩展节点队列。取出任一节点时，把它作为新的局部根，重新分配完整的观察/推理轮次、静默计数和局部新增节点额度；祖先或前序节点的消耗不得减少它的扩展额度。新增孩子必须加入队列。整次任务的时间、调用和访问主题预算是安全停止条件，不是树深或单节点扩展上限；停止时列出未访问队列。不得用从总根累计的 `maxDepth` 截断，完整网络的主要域通常应有不少于6层的代表路径，并以“再拆分是否仍产生独立知识实体”判断是否继续。
+### 节点检索与卡片覆盖
 
-`confirmedMvp` 必须是用户对当前 MVP 与预算的明确确认。执行使用已批准预算：时间或非叶父主题数任一达到即保存检查点并停止；默认上限300，确认没有下级节点的拓扑叶子不计数。调用数使用批准的宽松保险丝，默认4096。如果 Profile、域、根节点、主题范围或预算发生变化，原确认失效，必须重新生成并验收 MVP。
+对每个进入完整研究的实体节点执行两轮初步检索，有歧义、证据冲突或高风险缺口时加第三轮。导航节点核对分类口径和代表性成员，并复用实体检索结果。
+
+1. 定义定位。以标准、原始资料、组织文档或领域权威材料确认名称、同义词、边界与成立条件。
+2. 实践定位。用独立查询查找使用场景、操作示例、指标、常见失败与替代方案。
+3. 补充核实。在前两轮的来源冲突、版本差异或关键证据缺口处定向查询。复用已缓存且仍适用的来源，记录复用关系。
+
+宿主使用当前可用且获准的检索工具。每批保存带节点 ID 的研究记录，包括查询、实际检索次数、来源定位、支持的卡片主张和未覆盖原因。工具不可用或预算耗尽时将受影响节点标为待核实，保留已获取证据。依次完成初检、按[卡片解读维度](../references/knowledge-card-semantics.md#按受众和任务补充解读维度)选择必选和条件选方向并检查覆盖、针对关键缺口深挖、关联 evidence、去重和合并。验证通过后把研究记录与卡片覆盖摘要一起交付。
+
+维护明确的待扩展节点队列。每个节点出队时作为新的局部根，重新获得完整轮次、局部观察、静默计数和局部新增节点预算；新增孩子继续入队。全局时间、调用和访问主题预算不是树深或单节点上限。不得按从总根累计的 `maxDepth` 截断；以用户的代表性任务验证导航深度，按主题复杂度调整。
+
+`confirmedMvp` 是硬门槛，不是模型推断值；必须来自用户对当前 MVP 与预算的明确确认。执行使用已批准预算：时间或非叶父主题数任一达到即保存检查点并停止；默认上限300，确认没有下级节点的拓扑叶子不计数。调用数使用批准的宽松保险丝，默认4096。用户修改域、根节点、范围或预算时，原确认失效，必须重新生成并重新验收 MVP。
 
 80–150是知识节点建议目标，不是截断上限。卡片栏目数量由任务语义决定，不要求每节点5项或填满13项；空泛栏目应省略。未覆盖内容作为 gaps 交付审查。
 

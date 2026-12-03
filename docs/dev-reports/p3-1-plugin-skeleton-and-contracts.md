@@ -39,8 +39,6 @@ docs/dev-reports/         # 开发报告备份目录
 
 **核心字段**：
 - `id` / `name` / `description` / `version`：基本信息
-- `domains: DomainDef[]`：域定义（FMCW=11 个）
-- `visualBranches: string[]`：视觉分支（FMCW=5 个）
 - `nodeTypes: NodeTypeDef[]`：节点类型定义，每种类型含 `singular`（只放一个什么）和 `forbidden`（禁止什么）
 - `edgeTypes: EdgeTypeDef[]`：边类型定义，含方向（directed/symmetric）
 - `cardSections: CardSectionDef[]`：知识卡栏目定义
@@ -116,7 +114,6 @@ docs/dev-reports/         # 开发报告备份目录
 - 基本信息（name/version/description/schemaVersion）
 - 入口配置（skill/contracts/workflows/prompts/examples）
 - 契约文件映射
-- Profile 列表（fmcw-radar，状态 in-development）
 - 能力列表（10 项能力）
 - MVP 机制配置（三阶段参数）
 - 节点粒度配置（规则 + 审查规则）
@@ -135,8 +132,6 @@ docs/dev-reports/         # 开发报告备份目录
 - 节点粒度硬约束（6 条规则 + 4 条自动审查）
 - 4 个契约说明
 - Profile 机制（什么是 Profile / 什么不是 Profile）
-- FMCW 基准 Profile 说明
-- 验证标准（MVP/完整开发/FMCW 基线回归）
 - 生成产物
 - 恢复方式（中断恢复/回退）
 - 故障排查表
@@ -146,7 +141,6 @@ docs/dev-reports/         # 开发报告备份目录
 
 **文件**：`plugin/README.md`
 
-面向开发者的说明文档。包含快速开始、目录结构、契约说明、MVP 机制、节点粒度约束、Profile 机制、FMCW 基准、开发阶段。
 
 ## 三、技术决策
 
@@ -196,7 +190,6 @@ P3-1 **不动当前项目代码**，只创建插件骨架和契约。现有代�
 
 | 契约 | 现有实现 | P3-2 计划 |
 | --- | --- | --- |
-| TaskProfile.domains | knowledge-state.json 的 dataset.domains + schema.ts 的 SemanticDomainId | 抽取为 profiles/fmcw-radar.ts |
 | TaskProfile.nodeTypes | schema.ts 的 NodeType + NODE_TYPE_SEMANTICS | 抽取为 Profile，基础类型共享 |
 | TaskProfile.edgeTypes | schema.ts 的 EdgeType | 抽取为 Profile |
 | TaskProfile.cardSections | card-section-catalog.ts 的 CARD_SECTION_CATALOG | 抽取为 Profile |
@@ -214,9 +207,7 @@ P3-1 **不动当前项目代码**，只创建插件骨架和契约。现有代�
 
 ## 七、下一步
 
-进入 **P3-2：脚手架模板 + FMCW 第一个 Profile + Profile 加载机制**（4-6 天，核心）。
 
-7 步逐步抽取（每步独立 commit 验证，FMCW 零退化红线）：
 1. Step 1：域定义抽取
 2. Step 2：节点类型与边类型抽取
 3. Step 3：栏目目录抽取

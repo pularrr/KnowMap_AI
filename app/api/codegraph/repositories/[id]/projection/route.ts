@@ -1,3 +1,4 @@
+import { sourceProjectionFileLimit } from "../../../../../../core/codegraph/projection-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { hostExplanationBrief, listCodeGraphState, projectRepositoryBatch } from "../../../../../../server/codegraph/service";
 
@@ -10,7 +11,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const { id } = await context.params;
     const body = await request.json().catch(() => ({})) as { maxFiles?: number; maxSymbols?: number };
     return NextResponse.json(await projectRepositoryBatch(id, {
-      maxFiles: typeof body.maxFiles === "number" ? body.maxFiles : undefined,
+      maxFiles: sourceProjectionFileLimit(body.maxFiles),
       maxSymbols: typeof body.maxSymbols === "number" ? body.maxSymbols : undefined,
     }));
   } catch (error) {

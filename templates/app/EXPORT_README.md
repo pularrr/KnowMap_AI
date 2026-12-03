@@ -1,4 +1,4 @@
-# FMCW 雷达知识图谱源码导出说明
+# KnowMap 源码导出说明
 
 此压缩包包含当前站点的完整可移植源码，导出自提交 `6003403440c3`。
 
@@ -19,7 +19,6 @@ npm run build
 
 ## 主要文件
 
-- `app/knowledge.ts`：FMCW 雷达知识图谱节点与关系数据。
 - `app/page.tsx`：渐进披露式知识图谱界面与交互逻辑。
 - `app/globals.css`：明暗主题、画布、节点和响应式样式。
 - `package.json`、`package-lock.json`：依赖及运行脚本。

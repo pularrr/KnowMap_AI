@@ -10,25 +10,25 @@ import { PostgresRuntimeKnowledgeRepository } from "./postgres-runtime-repositor
 const runtimeDirectory = join(process.cwd(), "data", "runtime");
 
 const globalRuntime = globalThis as typeof globalThis & {
-  __fmcwKnowledgeRepository?: RuntimeKnowledgeRepository;
-  __fmcwPostgresKnowledgeRepository?: PostgresRuntimeKnowledgeRepository;
-  __fmcwLlmConfigStore?: RuntimeLlmConfigStore;
-  __fmcwConfirmationTokens?: ConfirmationTokenService;
+  __knowmapKnowledgeRepository?: RuntimeKnowledgeRepository;
+  __knowmapPostgresKnowledgeRepository?: PostgresRuntimeKnowledgeRepository;
+  __knowmapLlmConfigStore?: RuntimeLlmConfigStore;
+  __knowmapConfirmationTokens?: ConfirmationTokenService;
 };
 
 export function runtimeKnowledgeRepository(): RuntimeKnowledgeRepository {
-  globalRuntime.__fmcwKnowledgeRepository ??= new RuntimeKnowledgeRepository(
+  globalRuntime.__knowmapKnowledgeRepository ??= new RuntimeKnowledgeRepository(
     join(runtimeDirectory, "knowledge-state.json"),
     expandedKnowledgeDataset,
   );
-  return globalRuntime.__fmcwKnowledgeRepository;
+  return globalRuntime.__knowmapKnowledgeRepository;
 }
 
 /** Explicit async entry point for the migration path; existing JSON callers remain unchanged. */
 export function postgresRuntimeKnowledgeRepository(): PostgresRuntimeKnowledgeRepository {
   if (process.env.RUNTIME_STORE !== "postgres") throw new Error("Set RUNTIME_STORE=postgres to use the PostgreSQL repository.");
-  globalRuntime.__fmcwPostgresKnowledgeRepository ??= new PostgresRuntimeKnowledgeRepository(expandedKnowledgeDataset);
-  return globalRuntime.__fmcwPostgresKnowledgeRepository;
+  globalRuntime.__knowmapPostgresKnowledgeRepository ??= new PostgresRuntimeKnowledgeRepository(expandedKnowledgeDataset);
+  return globalRuntime.__knowmapPostgresKnowledgeRepository;
 }
 
 export async function activeKnowledgeRepository(): Promise<RuntimeKnowledgeRepository | PostgresRuntimeKnowledgeRepository> {
@@ -37,8 +37,8 @@ export async function activeKnowledgeRepository(): Promise<RuntimeKnowledgeRepos
 }
 
 export function runtimeLlmConfigStore(): RuntimeLlmConfigStore {
-  globalRuntime.__fmcwLlmConfigStore ??= new RuntimeLlmConfigStore(join(runtimeDirectory, "llm-config.json"));
-  return globalRuntime.__fmcwLlmConfigStore;
+  globalRuntime.__knowmapLlmConfigStore ??= new RuntimeLlmConfigStore(join(runtimeDirectory, "llm-config.json"));
+  return globalRuntime.__knowmapLlmConfigStore;
 }
 
 export function confirmationTokenService(): ConfirmationTokenService {
@@ -47,8 +47,8 @@ export function confirmationTokenService(): ConfirmationTokenService {
     mkdirSync(runtimeDirectory, { recursive: true });
     writeFileSync(secretPath, randomBytes(48).toString("base64url"), { encoding: "utf8", mode: 0o600 });
   }
-  globalRuntime.__fmcwConfirmationTokens ??= new ConfirmationTokenService(
+  globalRuntime.__knowmapConfirmationTokens ??= new ConfirmationTokenService(
     process.env.CONFIRMATION_SECRET?.trim() || readFileSync(secretPath, "utf8").trim(),
   );
-  return globalRuntime.__fmcwConfirmationTokens;
+  return globalRuntime.__knowmapConfirmationTokens;
 }

@@ -18,8 +18,8 @@ after(async () => vite.close());
 
 const initial = {
   nodes: [
-    { id: "fmcw", title: "FMCW" },
-    { id: "association", title: "Association", primaryParentId: "fmcw" },
+    { id: "root", title: "Knowledge graph" },
+    { id: "association", title: "Association", primaryParentId: "root" },
   ],
   edges: [],
   cards: [],
@@ -159,8 +159,8 @@ test("graph operations atomically include formulas, evidence, assets, sources, c
     { kind: "upsert-evidence", evidence: { id: "evidence-1", title: "Paper", sourceType: "paper", assetId: "asset-1" } },
     { kind: "upsert-source", source },
     { kind: "upsert-claim", claim: { id: "claim-1", artifactId: "source-1", segmentIds: ["segment-1"], statement: "Claim", shortSummary: "Claim", suggestedCollection: "other", confidence: 0.8 } },
-    { kind: "upsert-formula", formula: { id: "formula-1", nodeId: "fmcw", name: "Test", latex: "x", sourceText: "x", meaning: "x", symbols: [{ symbol: "x", latex: "x", definition: "test" }], assumptions: [], evidenceIds: ["evidence-1"] } },
-    { kind: "append-history", entry: { id: "history-1", nodeId: "fmcw", kind: "knowledge_imported", summary: "Imported paper claim", occurredAt: "2026-09-03T00:00:00Z", sourceArtifactId: "source-1" } },
+    { kind: "upsert-formula", formula: { id: "formula-1", nodeId: "root", name: "Test", latex: "x", sourceText: "x", meaning: "x", symbols: [{ symbol: "x", latex: "x", definition: "test" }], assumptions: [], evidenceIds: ["evidence-1"] } },
+    { kind: "append-history", entry: { id: "history-1", nodeId: "root", kind: "knowledge_imported", summary: "Imported paper claim", occurredAt: "2026-09-03T00:00:00Z", sourceArtifactId: "source-1" } },
   ], 1);
   assert.equal(projected.formulas.length, 1);
   assert.equal(projected.evidence.length, 1);

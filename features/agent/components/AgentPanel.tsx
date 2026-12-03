@@ -5,7 +5,11 @@ import type { AgentInteractionResult, PendingChangeView } from "../../../core/ag
 import type { KnowledgeNode } from "../../knowledge-graph/model/knowledgeViewModel";
 import { appendKnowledgeHistory } from "../../knowledge-graph/model/knowledgeHistory";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { APP_CONFIG } from "../../../app/config";
+import { DEFAULT_SOURCE_PROJECTION_FILES, MAX_SOURCE_PROJECTION_FILES, MIN_SOURCE_PROJECTION_FILES, sourceProjectionFileLimit } from "../../../core/codegraph/projection-budget";
 import { readJsonResponse } from "../../../core/http/json-response";
+
+const projectionPreferenceKey = `${APP_CONFIG.storagePrefix}-source-projection-files`;
 
 type PanelMode = "collapsed" | "compact" | "overlay";
 type MessageRole = "user" | "assistant";
@@ -30,6 +34,7 @@ export function AgentPanel({ selected, sessionId, onCommitted }: { selected: Kno
   const [sourceRepositories, setSourceRepositories] = useState<SourceRepository[]>([]);
   const [codeRepositoryId, setCodeRepositoryId] = useState("");
   const [sourceRootPath, setSourceRootPath] = useState("");
+  const [sourceProjectionFiles, setSourceProjectionFiles] = useState(DEFAULT_SOURCE_PROJECTION_FILES);
   const [connectingSource, setConnectingSource] = useState(false);
   const [projectingSource, setProjectingSource] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -40,6 +45,21 @@ export function AgentPanel({ selected, sessionId, onCommitted }: { selected: Kno
     const thread = threadRef.current;
     if (thread && shouldFollowThreadRef.current) thread.scrollTop = thread.scrollHeight;
   }, [messages]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(projectionPreferenceKey);
+      if (saved !== null) setSourceProjectionFiles(sourceProjectionFileLimit(Number(saved)));
+    } catch {
+      // Use the default if browser storage is unavailable or the saved value is invalid.
+    }
+  }, []);
+
+  const changeSourceProjectionFiles = (value: string) => {
+    const maxFiles = sourceProjectionFileLimit(Number(value));
+    setSourceProjectionFiles(maxFiles);
+    try { window.localStorage.setItem(projectionPreferenceKey, String(maxFiles)); } catch { /* Keep the current in-memory preference. */ }
+  };
 
   const refreshSourceRepositories = async () => {
     const response = await fetch("/api/codegraph/repositories", { cache: "no-store" });
@@ -64,7 +84,7 @@ export function AgentPanel({ selected, sessionId, onCommitted }: { selected: Kno
     if (!sourceRootPath.trim() || connectingSource) return;
     setConnectingSource(true); setError("");
     try {
-      const response = await fetch("/api/codegraph/repositories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rootPath: sourceRootPath.trim(), allowContext: true, startIndex: true, authorizeRoot: true }) });
+      const response = await fetch("/api/codegraph/repositories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rootPath: sourceRootPath.trim(), allowContext: false, startIndex: true, authorizeRoot: true, maxFiles: sourceProjectionFiles }) });
       const value = await readJsonResponse<{ repository?: SourceRepository; error?: string }>(response, "源码服务");
       if (!response.ok || !value.repository) throw new Error(value.error ?? "无法连接源码仓库。");
       await refreshSourceRepositories();
@@ -77,7 +97,7 @@ export function AgentPanel({ selected, sessionId, onCommitted }: { selected: Kno
     if (!codeRepositoryId || projectingSource) return;
     setProjectingSource(true); setError("");
     try {
-      const response = await fetch(`/api/codegraph/repositories/${encodeURIComponent(codeRepositoryId)}/projection`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ maxFiles: 4, maxSymbols: 8 }) });
+      const response = await fetch(`/api/codegraph/repositories/${encodeURIComponent(codeRepositoryId)}/projection`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ maxFiles: sourceProjectionFiles }) });
       const value = await readJsonResponse<{ state?: string; batch?: { filePaths?: string[] }; error?: string }>(response, "源码服务");
       if (!response.ok) throw new Error(value.error ?? "无法继续源码解析。");
       if (value.state === "complete") setError("当前索引中的可投影文件已处理；同步仓库后可继续增量解析。");
@@ -249,7 +269,7 @@ export function AgentPanel({ selected, sessionId, onCommitted }: { selected: Kno
         </div>
       </header>
       {mode !== "collapsed" ? <div className="graph-agent-body">
-        <form className="agent-query" onSubmit={ask}><label htmlFor="agent-query">围绕当前节点提问</label><div><textarea id="agent-query" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={`询问“${selected.title}”，Enter 发送，Shift+Enter 换行；或粘贴资料后点“整理资料”`} /><button type="submit" disabled={busy || !query.trim()} aria-label="发送问题">↑</button></div><div className="ingest-kind-bar"><span>资料类型：</span><select value={ingestKind} onChange={(e) => setIngestKind(e.target.value as IngestKind)} disabled={busy} aria-label="选择资料类型"><option value="document">文档</option><option value="conversation">对话记录</option><option value="summary">知识摘要</option><option value="paper">文献/技术方案</option></select></div>{sourceRepositories.length ? <div className="source-mode"><label><input type="checkbox" checked={Boolean(codeRepositoryId)} onChange={(event) => setCodeRepositoryId(event.target.checked ? sourceRepositories[0]?.id ?? "" : "")} disabled={busy} /> 源码解读</label>{codeRepositoryId ? <><select value={codeRepositoryId} onChange={(event) => setCodeRepositoryId(event.target.value)} disabled={busy} aria-label="选择源码仓库">{sourceRepositories.map((repository) => <option value={repository.id} key={repository.id}>{repository.displayName}</option>)}</select>{sourceRepositories.find((repository) => repository.id === codeRepositoryId)?.allowedToSendContext ? <button type="button" onClick={() => void continueSourceProjection()} disabled={busy || projectingSource}>{projectingSource ? "扩展中…" : "扩展源码事实覆盖"}</button> : <button type="button" onClick={() => void authorizeSourceContext(codeRepositoryId)} disabled={busy || connectingSource}>{connectingSource ? "授权中…" : "授权局部源码问答"}</button>}</> : null}</div> : null}<details className="source-setup"><summary>连接本地源码仓</summary><p>输入路径并连接，即将该目录作为本机 CodeGraph 白名单根目录；只索引其自身及子目录，代码解读不会修改已有知识节点。</p><div><input value={sourceRootPath} onChange={(event) => setSourceRootPath(event.target.value)} placeholder="本地仓库绝对路径" disabled={busy || connectingSource} /><button type="button" onClick={() => void connectSourceRepository()} disabled={!sourceRootPath.trim() || busy || connectingSource}>{connectingSource ? "索引中…" : "授权、连接并索引"}</button></div></details>{busy ? <small className="agent-busy-hint">回答生成中，可稍候…</small> : null}</form>
+        <form className="agent-query" onSubmit={ask}><label htmlFor="agent-query">围绕当前节点提问</label><div><textarea id="agent-query" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={`询问“${selected.title}”，Enter 发送，Shift+Enter 换行；或粘贴资料后点“整理资料”`} /><button type="submit" disabled={busy || !query.trim()} aria-label="发送问题">↑</button></div><div className="ingest-kind-bar"><span>资料类型：</span><select value={ingestKind} onChange={(e) => setIngestKind(e.target.value as IngestKind)} disabled={busy} aria-label="选择资料类型"><option value="document">文档</option><option value="conversation">对话记录</option><option value="summary">知识摘要</option><option value="paper">文献/技术方案</option></select></div>{sourceRepositories.length ? <div className="source-mode"><label><input type="checkbox" checked={Boolean(codeRepositoryId)} onChange={(event) => setCodeRepositoryId(event.target.checked ? sourceRepositories[0]?.id ?? "" : "")} disabled={busy} /> 源码解读</label>{codeRepositoryId ? <><select value={codeRepositoryId} onChange={(event) => setCodeRepositoryId(event.target.value)} disabled={busy} aria-label="选择源码仓库">{sourceRepositories.map((repository) => <option value={repository.id} key={repository.id}>{repository.displayName}</option>)}</select>{sourceRepositories.find((repository) => repository.id === codeRepositoryId)?.allowedToSendContext ? <button type="button" onClick={() => void continueSourceProjection()} disabled={busy || projectingSource}>{projectingSource ? "扩展中…" : "扩展源码事实覆盖"}</button> : <button type="button" onClick={() => void authorizeSourceContext(codeRepositoryId)} disabled={busy || connectingSource}>{connectingSource ? "授权中…" : "授权局部源码问答"}</button>}</> : null}</div> : null}<details className="source-setup"><summary>连接本地源码仓与定位设置</summary><label>每批源码定位文件数 <select value={sourceProjectionFiles} onChange={(event) => changeSourceProjectionFiles(event.target.value)} disabled={connectingSource || projectingSource}>{Array.from({ length: MAX_SOURCE_PROJECTION_FILES - MIN_SOURCE_PROJECTION_FILES + 1 }, (_, offset) => MIN_SOURCE_PROJECTION_FILES + offset).map((count) => <option key={count} value={count}>{count}</option>)}</select></label><p>输入部署白名单内的绝对路径。确认连接后，才会为该目录建立运行端索引。局部源码问答需另行授权。</p><div><input value={sourceRootPath} onChange={(event) => setSourceRootPath(event.target.value)} placeholder="本地仓库绝对路径" disabled={busy || connectingSource} /><button type="button" onClick={() => void connectSourceRepository()} disabled={!sourceRootPath.trim() || busy || connectingSource}>{connectingSource ? "索引中…" : "授权、连接并索引"}</button></div></details>{busy ? <small className="agent-busy-hint">回答生成中，可稍候…</small> : null}</form>
         <div className="agent-thread" ref={threadRef} onScroll={updateThreadFollowState} aria-live="polite">
           {messages.length ? messages.map((message) => (
             <article key={message.id} className={`agent-message ${message.role}${message.result?.candidate ? " knowledge_candidate" : ""}${message.streaming ? " streaming" : ""}`}>

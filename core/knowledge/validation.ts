@@ -7,7 +7,7 @@ import { ACTIVE_PROFILE } from "../../profiles/active";
  * 验证配置选项
  *
  * P3-2 Step4：支持从 Profile 读取主题相关的验证配置（域数量、视觉分支数量）。
- * 未提供 Profile 时使用 FMCW 默认值（11 域、5 分支），保持向后兼容。
+ * 未提供 Profile 时使用 通用默认值（11 域、5 分支），保持向后兼容。
  */
 export interface ValidationOptions {
   profile?: TaskProfile;
@@ -45,7 +45,7 @@ export function validateKnowledgeDataset(dataset: KnowledgeDataset, options?: Va
     issues.push({ severity, code, message, entityId });
 
   // P3-2 Step4：从 Profile 或 options 读取主题相关的验证配置
-  // 未提供时使用 FMCW 默认值（11 域、5 分支），保持向后兼容
+  // 未提供时使用 通用默认值（11 域、5 分支），保持向后兼容
   const expectedDomainCount = options?.domainCount ?? options?.profile?.validation.domainCount ?? ACTIVE_PROFILE.validation.domainCount;
   const expectedVisualBranchCount = options?.visualBranchCount ?? options?.profile?.validation.visualBranchCount ?? ACTIVE_PROFILE.validation.visualBranchCount;
   const maxPrimaryChildren = options?.profile?.validation.maxPrimaryChildren ?? 8;

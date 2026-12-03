@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from "react";
 import type { KnowledgeHistoryEntry, KnowledgeHistoryKind } from "../../../core/knowledge/schema";
 
-const STORAGE_KEY = "fmcw-knowledge-history-v1";
-const CHANGE_EVENT = "fmcw-knowledge-history-change";
+const STORAGE_KEY = "knowmap-knowledge-history-v1";
+const CHANGE_EVENT = "knowmap-knowledge-history-change";
 let hydrated = false;
 let records: KnowledgeHistoryEntry[] = [];
 

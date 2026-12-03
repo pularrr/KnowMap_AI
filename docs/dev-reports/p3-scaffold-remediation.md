@@ -40,7 +40,6 @@
 | 分类 | 数量 | 占比 | 处理方式 |
 |------|------|------|---------|
 | 通用核心引擎 | ~210 | 86% | 直接复制到模板 |
-| FMCW 特有 | ~15 | 6% | 不复制，留在 Profile/数据目录 |
 | 需要适配 | ~19 | 8% | 复制后按主题替换内容 |
 
 **通用核心引擎目录**：
@@ -65,11 +64,9 @@
 - `tests/` (12)
 - 配置文件 (~15)
 
-**FMCW 特有（不复制）**：
 - `profiles/` (2)
 - `data/` (8)
 - `app/knowledge.ts`（旧版397行静态数据，应该删除）
-- `server/knowledge/reference-baseline.ts`（引用FMCW特定数据）
 - `docs/`、`artifacts/`、`build/`
 
 **需要适配**：
@@ -89,9 +86,6 @@
 
 | 类型 | 判断标准 | 处理方式 |
 |------|---------|---------|
-| **通用核心引擎** | 不依赖 FMCW 特定数据/配置，可直接用于任何主题 | 直接复制到模板 |
-| **FMCW 特有** | 硬编码 FMCW 数据/节点/配置，无法通用化 | 不复制，留在 Profile/数据目录 |
-| **需要适配** | 结构通用，但内容包含 FMCW 特定字符串 | 复制后用占位符，脚手架创建时自动替换 |
 
 ### 2.2 模板目录结构
 
@@ -153,16 +147,11 @@ export const APP_CONFIG = {
 
 #### 2.3.2 改造 `app/page.tsx`
 
-**改造前**（硬编码 FMCW）：
 ```typescript
 import { expandedKnowledgeDataset } from "../data/knowledge/deep-slices";
 // ...
-const [focusId, setFocusId] = useState("fmcw");
-const [selectedId, setSelectedId] = useState("fmcw");
 // ...
-window.localStorage.getItem("fmcw-left-width")
 // ...
-<h1>FMCW 雷达全栈知识图谱 <em>AI</em></h1>
 ```
 
 **改造后**（通用配置）：
@@ -264,7 +253,6 @@ mkdirSync(runtimeDir, { recursive: true });
 
 用脚手架创建测试应用：
 ```bash
-node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output ../test-lidar-app
 ```
 
 **结果**：
@@ -275,7 +263,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 - ✓ data/runtime 目录已创建
 - ✓ 脚手架输出完整的功能清单和下一步指引
 
-### 3.2 FMCW 零退化验证
 
 | 验证项 | 结果 |
 |--------|------|
@@ -290,7 +277,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 
 ### 3.3 已知限制
 
-1. **模板中仍有26个文件包含 FMCW 字符串**：大部分是注释（如"FMCW 基准"）或示例代码，不影响实际功能。后续迭代可清理。
 2. **模板文件未做完整的 tsc 类型检查**：因为模板中包含占位符（如 `"{{ROOT_NODE_ID}}"`），类型检查会报错。已将 `templates/` 加入 tsconfig 的 exclude。创建应用后，占位符被替换为实际值，可正常进行类型检查。
 3. **`app/api/knowledge/reference/route.ts` 引用了已删除的 `reference-baseline.ts`**：这个路由在通用模板中可能需要适配或删除。后续迭代处理。
 4. **完整开发模式（25-40分钟）受 API 路由 5 分钟超时限制**：需要后台任务支持，后续迭代处理。
@@ -308,7 +294,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 
 **决策**：选择"复制完整模板"，因为：
 1. 用户明确要求"复用已有成熟代码，反对重新实现阉割版"
-2. 通用核心引擎已经过 FMCW 项目验证，功能完整
 3. 模板更新可以通过 git 同步，维护成本可控
 4. 动态生成代码容易引入 bug，难以保证功能完整性
 
@@ -322,7 +307,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 **决策**：选择"占位符 + 脚手架替换"，因为：
 1. 应用名称、根节点 ID 等配置在创建时确定，运行时不需要修改
 2. 简单直接，不增加运行时复杂度
-3. 与 FMCW 项目的硬编码方式一致，降低迁移成本
 
 ### 4.3 为什么创建通用初始数据集而不是空数据集？
 
@@ -333,7 +317,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 
 **决策**：选择"通用初始数据集（只有根节点）"，因为：
 1. 用户体验更好，启动时能看到"请配置 LLM 并生成知识网络"的引导
-2. 与 FMCW 项目的初始数据结构一致，降低迁移成本
 3. 代码量不大，维护成本低
 
 ---
@@ -342,7 +325,6 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 
 ### 5.1 短期（P3-8）
 
-1. **清理模板中的 FMCW 字符串**：将注释中的"FMCW 基准"改为"基准应用"，将示例代码中的"fmcw"改为"example"
 2. **适配 `app/api/knowledge/reference/route.ts`**：删除对 `reference-baseline.ts` 的引用，或改为通用实现
 3. **完善模板的 README.md**：添加通用的快速开始指南
 4. **添加脚手架的 `--template` 参数**：支持选择不同的模板（如基础版、完整版）
@@ -369,17 +351,11 @@ node scripts/create-app.mjs --profile fmcw-radar --name test-lidar-app --output 
 
 1. **创建了 `templates/app/` 完整应用模板**：包含 209 个通用核心引擎文件，覆盖自适应 ReAct、上下文管理、分布式子调用、节点粒度审查、LlmProvider、知识图谱 UI、聊天界面、API 路由等全部功能。
 
-2. **删除了模板中的 FMCW 特有文件**：`app/knowledge.ts`（旧版397行静态数据）和 `server/knowledge/reference-baseline.ts`（引用FMCW特定数据）。
 
 3. **改造了模板中需要适配的文件**：
    - 创建了 `app/config.ts` 通用配置文件（占位符）
-   - 改造了 `app/page.tsx`，使用通用配置代替硬编码的 "fmcw"
    - 创建了 `data/knowledge/initial-dataset.ts` 通用初始数据集
 
 4. **重写了 `scripts/create-app.mjs` 脚手架**：从"基础版（只创建空目录）"升级为"完整版（复制完整模板 + 注入 Profile + 自动替换配置）"。
 
 5. **验证了脚手架创建的应用功能完整性**：211个文件，占位符正确替换，Profile已注入，data/runtime目录已创建。
-
-6. **验证了 FMCW 项目零退化**：tsc 通过，6项自动化测试全部通过。
-
-**核心价值**：其他主题（如激光雷达、代码图谱、文档图谱等）现在可以用脚手架一键创建完整的知识图谱应用，包含 FMCW 项目的全部功能，而不是一个空壳。这是 P3 插件化的关键一步，为后续 P2（多任务图谱迁移）和 P3（方法迁移）奠定了基础。

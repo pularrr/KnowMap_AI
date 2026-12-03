@@ -1,7 +1,8 @@
+import { sourceProjectionFileLimit } from "../../core/codegraph/projection-budget";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { CodeEntryLink, CodeGraphNode, CodeProjectionBatch, RepositoryConnection } from "../../core/codegraph/schema";
-import { LocalCodeGraphAdapter, createRepository, validateRepositoryRoot } from "./adapter";
+import { LocalCodeGraphAdapter, createRepository, RepositoryAccessError, validateRepositoryRoot, validateSourceTree } from "./adapter";
 import { CodeGraphStore } from "./store";
 import { buildSourceDecodeBranchPatch, buildSourceProjectionPatch, buildSourceRelationRepairPatch, buildSourceSymbolPatch } from "./source-decode-branch";
 import { createHostExplanationBrief } from "./host-explanation";
@@ -10,8 +11,23 @@ import { activeKnowledgeRepository, confirmationTokenService } from "../runtime/
 const store = new CodeGraphStore(join(process.cwd(), "data", "runtime", "codegraph-state.json"));
 const adapter = new LocalCodeGraphAdapter();
 const now = () => new Date().toISOString();
+const runtimeAllowlist = () => (process.env.CODEGRAPH_ALLOWED_ROOTS ?? "").split(";").map((root) => root.trim()).filter(Boolean);
 
-export async function listCodeGraphState() { return store.read(); }
+async function requireRuntimeSourceAccess(repository: RepositoryConnection, authorizedRoots: readonly string[]) {
+  if (!authorizedRoots.includes(repository.rootPath)) throw new RepositoryAccessError("请在运行端导入并授权此源码目录。");
+  const root = await validateRepositoryRoot(repository.rootPath, runtimeAllowlist());
+  if (root !== repository.rootPath) throw new RepositoryAccessError("源码目录的真实路径已改变，请重新授权。");
+  await validateSourceTree(root);
+}
+
+
+export async function listCodeGraphState() {
+  const state = await store.read();
+  return { ...state, repositories: state.repositories.map((repository) => ({
+    ...repository,
+    allowedToSendContext: state.authorizedRoots.includes(repository.rootPath) && repository.allowedToSendContext,
+  })) };
+}
 
 async function appendSourceDecodeBranch(repository: RepositoryConnection, signal?: AbortSignal) {
   const files = await adapter.listFiles(repository, signal);
@@ -55,16 +71,18 @@ export async function projectRepositoryBatch(repositoryId: string, options: { ma
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
   if (repository.state !== "ready") throw new Error("源码索引尚未就绪，不能生成投影批次。");
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
+  const maxFiles = sourceProjectionFileLimit(options.maxFiles);
   const files = await adapter.listFiles(repository, options.signal);
   const completed = new Set(state.batches.filter((batch) => batch.repositoryId === repositoryId && batch.state === "applied").flatMap((batch) => batch.filePaths));
   const selected = files.filter((file) => file.nodeCount > 0 && !completed.has(file.path))
     .sort((left, right) => projectionPriority(left.path) - projectionPriority(right.path) || right.nodeCount - left.nodeCount || left.path.localeCompare(right.path))
-    .slice(0, Math.max(1, Math.min(options.maxFiles ?? 4, 6)));
+    .slice(0, maxFiles);
   if (!selected.length) return { state: "complete" as const, batch: undefined, projection: undefined };
   const batch: CodeProjectionBatch = { id: randomUUID(), repositoryId, filePaths: selected.map((file) => file.path), symbolIds: [], state: "queued", startedAt: now(), revision: repository.revision };
   await store.update((draft) => { draft.batches.push(batch); });
   try {
-    const projection = await adapter.projectFiles(repository, selected, options.maxSymbols ?? 8, options.signal);
+    const projection = await adapter.projectFiles(repository, selected, Math.min(64, Math.max(maxFiles, Number.isSafeInteger(options.maxSymbols) ? options.maxSymbols! : 8)), options.signal);
     const knowledge = await activeKnowledgeRepository();
     const dataset = await knowledge.snapshot();
     const patch = buildSourceProjectionPatch(dataset, repository, projection);
@@ -129,33 +147,30 @@ export async function repairSourceRelations(repositoryId: string) {
   return { repaired: true, removed: patch.operations.length };
 }
 export async function connectRepository(input: { rootPath: string; allowContext: boolean; authorizeRoot?: boolean }) {
-  const state = await store.read();
-  // Typing a path and choosing "connect" is an explicit local-user authorization.
-  // It is persisted as a narrow root, rather than opening a drive-wide allow-list.
-  const rootPath = await validateRepositoryRoot(input.rootPath, [...state.authorizedRoots, ...(input.authorizeRoot ? [input.rootPath] : [])]);
-  if (input.authorizeRoot && !state.authorizedRoots.includes(rootPath)) {
-    await store.update((draft) => { if (!draft.authorizedRoots.includes(rootPath)) draft.authorizedRoots.push(rootPath); });
-  }
-  const existing = (await store.read()).repositories.find((item) => item.rootPath === rootPath);
-  if (existing) {
-    if (input.allowContext && !existing.allowedToSendContext) await store.update((draft) => {
-      const item = draft.repositories.find((value) => value.id === existing.id)!;
-      item.allowedToSendContext = true; item.updatedAt = now();
-    });
-    return (await store.read()).repositories.find((item) => item.id === existing.id)!;
-  }
+  const rootPath = await validateRepositoryRoot(input.rootPath, runtimeAllowlist());
+  await validateSourceTree(rootPath);
   const connection = createRepository(rootPath, input.allowContext);
-  await store.update((state) => { state.repositories.push(connection); });
-  return connection;
+  const state = await store.update((draft) => {
+    const alreadyImported = draft.authorizedRoots.includes(rootPath);
+    if (!alreadyImported && !input.authorizeRoot) throw new RepositoryAccessError("请确认导入并授权此源码目录。");
+    if (!alreadyImported) draft.authorizedRoots.push(rootPath);
+    const existing = draft.repositories.find((repository) => repository.rootPath === rootPath);
+    if (existing) {
+      existing.allowedToSendContext = input.allowContext || (alreadyImported && existing.allowedToSendContext);
+      existing.updatedAt = now();
+    } else {
+      draft.repositories.push(connection);
+    }
+  });
+  return state.repositories.find((repository) => repository.rootPath === rootPath)!;
 }
 
-/** Grants runtime context access only to a repository that was explicitly
- * authorized during construction or is already permitted by server policy. */
+/** Enables model context after an independent runtime import. */
 export async function authorizeRepositoryContext(repositoryId: string) {
   const state = await store.read();
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
-  await validateRepositoryRoot(repository.rootPath, [...state.authorizedRoots, ...(repository.indexedAtBuild ? [repository.rootPath] : [])]);
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
   await store.update((draft) => {
     const item = draft.repositories.find((value) => value.id === repositoryId)!;
     item.allowedToSendContext = true; item.updatedAt = now(); item.lastError = undefined;
@@ -163,10 +178,11 @@ export async function authorizeRepositoryContext(repositoryId: string) {
   return (await store.read()).repositories.find((item) => item.id === repositoryId)!;
 }
 
-export async function indexRepository(repositoryId: string, signal?: AbortSignal) {
+export async function indexRepository(repositoryId: string, signal?: AbortSignal, maxFiles?: number) {
   const state = await store.read();
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
   const runId = randomUUID(), startedAt = now();
   await store.update((draft) => {
     const item = draft.repositories.find((value) => value.id === repositoryId)!;
@@ -187,7 +203,7 @@ export async function indexRepository(repositoryId: string, signal?: AbortSignal
     });
     // First projection: useful entry/module symbols only. The remaining
     // repository stays queued for explicit continuation batches.
-    await projectRepositoryBatch(repositoryId, { maxFiles: 4, maxSymbols: 8, signal });
+    await projectRepositoryBatch(repositoryId, { maxFiles, signal });
   } catch (error) {
     const message = error instanceof Error ? error.message : "索引失败。";
     await store.update((draft) => {
@@ -204,6 +220,7 @@ export async function repositoryStatus(repositoryId: string) {
   const state = await store.read();
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
   const status = await adapter.getRepositoryStatus(repository);
   if (status.state !== repository.state || status.revision !== repository.revision) await store.update((draft) => {
     const item = draft.repositories.find((value) => value.id === repositoryId)!;
@@ -219,6 +236,7 @@ export async function syncRepository(repositoryId: string, signal?: AbortSignal)
   const state = await store.read();
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
   const previousRevision = repository.revision;
   const result = await adapter.syncRepository(repository, signal);
   await store.update((draft) => {
@@ -264,7 +282,8 @@ export async function queryCodeContext(repositoryId: string, question: string, o
   const repository = state.repositories.find((item) => item.id === repositoryId);
   if (!repository) throw new Error("仓库连接不存在。");
   if (repository.state !== "ready") throw new Error("源码索引尚未就绪。");
-  if (!repository.allowedToSendContext) throw new Error("用户未授权将局部源码发送给 LLM。");
+  await requireRuntimeSourceAccess(repository, state.authorizedRoots);
+  if (!repository.allowedToSendContext) throw new RepositoryAccessError("用户未授权将局部源码发送给 LLM。");
   const context = await adapter.getRelatedContext(repository, question, options.signal, options.maxNodes ?? 10);
   await appendSourceSymbols(repository, context.citations);
   if (context.citations.length) await store.update((draft) => {

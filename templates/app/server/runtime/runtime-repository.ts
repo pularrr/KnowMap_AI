@@ -28,7 +28,8 @@ export type RuntimeAuditKind =
   | "patch.rejected"
   | "savepoint.created"
   | "savepoint.rollback"
-  | "agent.run";
+  | "agent.run"
+  | "agent.event";
 
 export interface RuntimeAuditEvent {
   id: string;
@@ -74,7 +75,7 @@ export interface PersistentPendingChange {
 }
 
 type RuntimeFile = {
-  schemaVersion: "fmcw-runtime/1";
+  schemaVersion: "knowmap-runtime/1";
   state: RuntimeKnowledgeState;
   checksum: string;
 };
@@ -152,6 +153,14 @@ export class RuntimeKnowledgeRepository {
       this.audit(state, "agent.run", "development-agent", `${run.kind}:${run.status}`, run);
       this.write(state);
       return clone(run);
+    });
+  }
+
+  recordAgentEvent(input: { actor: string; summary: string; details?: unknown }): Promise<void> {
+    return this.serial(async () => {
+      const state = this.read();
+      this.audit(state, "agent.event", input.actor, input.summary, input.details);
+      this.write(state);
     });
   }
 
@@ -289,7 +298,7 @@ export class RuntimeKnowledgeRepository {
     if (!existsSync(path)) return undefined;
     try {
       const file = JSON.parse(readFileSync(path, "utf8")) as RuntimeFile;
-      if (file.schemaVersion !== "fmcw-runtime/1") return undefined;
+      if ((file.schemaVersion !== "knowmap-runtime/1" && file.schemaVersion !== "fmcw-runtime/1")) return undefined;
       if (file.checksum !== stateChecksum(file.state)) return undefined;
       file.state.usedConfirmationNonces ??= [];
       file.state.runs ??= [];
@@ -307,7 +316,7 @@ export class RuntimeKnowledgeRepository {
   private write(state: RuntimeKnowledgeState): void {
     mkdirSync(dirname(this.filePath), { recursive: true });
     const temporary = `${this.filePath}.tmp-${process.pid}`;
-    const file: RuntimeFile = { schemaVersion: "fmcw-runtime/1", state, checksum: stateChecksum(state) };
+    const file: RuntimeFile = { schemaVersion: "knowmap-runtime/1", state, checksum: stateChecksum(state) };
     writeFileSync(temporary, JSON.stringify(file, null, 2), "utf8");
     if (existsSync(this.filePath)) copyFileSync(this.filePath, this.backupPath());
     if (existsSync(this.filePath)) {

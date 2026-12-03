@@ -1,6 +1,5 @@
 # KnowMap 插件审查与实现结果
 
-日期：2026-09-05。工作顺序：先完成 [开发前审查与计划](plugin-audit-plan.md)，再修改代码，最后做回归和非 FMCW 产物验证。
 
 ## 结论
 
@@ -28,8 +27,6 @@
 | 卡片与状态格式 | contentText/active 字段错误、每栏目一张卡、裸 JSON 注入 | networkToDataset 聚合为每节点一卡、正确 text/status/level/domain；RuntimeKnowledgeRepository 初始化封装及 checksum 并回读 |
 | 统一粒度审查 | 生成器重复写另一套规则，只返回建议 | 复用 validateKnowledgeDataset；结构错误阻断，warning 交宿主语义审查并重验 |
 | 脚手架 | 缺失 Profile 仍生成空应用，根 ID 猜测、依赖遗漏 | 缺失输入提前失败；JSON Profile 激活，真实根 ID，共享引擎/API/依赖覆盖；拒绝覆盖已有产物 |
-| 模板 UI | 根类型推导过窄，FMCW 标签/按钮残留；聊天区被内容高度挤出 | state 显式 string；非 FMCW 使用通用标签并隐藏基准入口；模板网格行限制可用高度 |
-| Profile 运行时 | 默认 FMCW，深搜未传 Profile | active.ts 是应用统一入口，加载器/校验/回答/深搜/审查/资料提示接入 |
 | 上下文 | 直接截断序列化 JSON；深搜回答截到8000字并压平 Markdown | 共享研究使用 boundedContext 和最近6批上下文；保留用户可见回答的换行与全文，批次回答不只保留最后5批 |
 | 子调用 | 功能存在但统计为0；只新增节点却无 gap 时不真正拆分 | 返回真实调用统计，无 gap 时按新节点主题拆组，继承 Profile 提示词 |
 | 收敛 | 队列空就认为收敛 | 还检查预算、连续失败、最近批次缺口与 converged |
@@ -54,12 +51,10 @@ node scripts/knowmap.mjs validate-profile --input work/profile.json --output wor
 - 基准项目 npm test：54项通过（UI 5、model 21、workflow 9、deep-search 3、provider 8、tools 2、reliability 6）。
 - UI 显示接入 Profile 后，再次执行 UI 5项回归通过。
 - npm run type-check：通过。
-- npm run test:plugin：发现契约、非 FMCW 模拟研究/去重/层级/卡片/证据/确认边界/持久化通过。
 - skill-creator 的 quick_validate.py：通过。校验依赖安装到忽略的 work/skill-validator，未改项目依赖。
 - 生成的激光雷达验证应用：类型检查、通用 Profile 与状态往返测试、生产构建通过。
 - 构建输出包含聊天、确认、深搜、生成、后台任务、知识读写、资料接入、LLM 配置与 Profile 设计路由。
 - 实际 inject 回读8节点、8卡、7域、根 lidar；Profile ID 为 lidar-tech-route，验证了两者不相等时的处理。
-- Edge 无头浏览器：主题标题正确、无 FMCW 分组标签、基准扩充按钮隐藏；字号修改后刷新保留；离线问答有响应；未捕获页面异常。最后验证聊天区在视口内、展开按钮可实际点击、离线回复可见。桌面与手机截图保存在 work/plugin-check。
 - 本地生成与构建复用了工作区已安装依赖，未在干净机器重新安装验证；嵌套产物出现 Next 多 lockfile 根目录推断警告，未阻断构建。
 - 对早期失败测试目录的批量清理被自动审批以 blocked by policy 拒绝；这些目录保留在忽略的 work/plugin-check，不影响源码或基准数据。
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withProjectModules } from "../scripts/lib/project-modules.mjs";
@@ -48,6 +48,18 @@ test("full validation requires explicit MVP acceptance", async () => {
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("build source facts require explicit approval before creating an index", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "knowmap-source-approval-"));
+  try {
+    const input = join(directory, "request.json");
+    const output = join(directory, "facts.json");
+    writeFileSync(input, JSON.stringify({ rootPath: directory }));
+    await assert.rejects(runKnowmap({ action: "source-facts", input, output }), /明确授权/);
+    assert.equal(existsSync(join(directory, ".codegraph")), false);
+    assert.equal(existsSync(output), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("source decode selection cannot bypass the build-time explanation merge", async () => {
   const directory = mkdtempSync(join(tmpdir(), "knowmap-source-decode-gate-"));
   try {
@@ -75,16 +87,15 @@ test("generated app template derives the title and browser storage keys from APP
   const page = readFileSync(join(process.cwd(), "templates", "app", "app", "page.tsx"), "utf8");
   const canvas = readFileSync(join(process.cwd(), "templates", "app", "features", "knowledge-graph", "components", "KnowledgeGraphCanvas.tsx"), "utf8");
   assert.match(page, /APP_CONFIG\.appName/);
-  assert.doesNotMatch(page, /<h1>FMCW/);
   assert.match(page, /APP_CONFIG\.storagePrefix/);
-  assert.doesNotMatch(canvas, /aria-label="渐进披露式 FMCW/);
+  assert.match(canvas, /渐进披露式 \$\{APP_CONFIG\.appName\}/);
 });
 
 test("generated applications cannot be placed inside the KnowMap skill project", async () => {
-  await assert.rejects(createApp({ profile:"fmcw-radar", name:"forbidden-inside", output:join(process.cwd(), "work", "forbidden-inside") }), /项目根目录之外/);
+  await assert.rejects(createApp({ profile:"lidar-tech-route", name:"forbidden-inside", output:join(process.cwd(), "work", "forbidden-inside") }), /项目根目录之外/);
 });
 
-test("non-FMCW generation preserves hierarchy, cards, evidence and the MVP boundary", async () => {
+test("topic-specific generation preserves hierarchy, cards, evidence and the MVP boundary", async () => {
   await withProjectModules(async load => {
     const { LIDAR_TECH_ROUTE_PROFILE: profile } = await load("/plugin/examples/lidar-profile-example.ts");
     const { validateProfile } = await load("/server/profile/validate-profile.ts");

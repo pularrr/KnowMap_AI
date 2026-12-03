@@ -1,4 +1,4 @@
-import type { EdgeType, KnowledgeDataset, KnowledgeEdge } from "./schema";
+import { resolveNodeRole, type EdgeType, type KnowledgeDataset, type KnowledgeEdge } from "./schema";
 import { hierarchyReviewPolicy, reviewPrimaryHierarchy } from "./hierarchy-review";
 import type { TaskProfile } from "../../plugin/contracts/task-profile";
 import { ACTIVE_PROFILE } from "../../profiles/active";
@@ -7,7 +7,7 @@ import { ACTIVE_PROFILE } from "../../profiles/active";
  * 验证配置选项
  *
  * P3-2 Step4：支持从 Profile 读取主题相关的验证配置（域数量、视觉分支数量）。
- * 未提供 Profile 时使用 FMCW 默认值（11 域、5 分支），保持向后兼容。
+ * 未提供 Profile 时使用 通用默认值（11 域、5 分支），保持向后兼容。
  */
 export interface ValidationOptions {
   profile?: TaskProfile;
@@ -45,7 +45,7 @@ export function validateKnowledgeDataset(dataset: KnowledgeDataset, options?: Va
     issues.push({ severity, code, message, entityId });
 
   // P3-2 Step4：从 Profile 或 options 读取主题相关的验证配置
-  // 未提供时使用 FMCW 默认值（11 域、5 分支），保持向后兼容
+  // 未提供时使用 通用默认值（11 域、5 分支），保持向后兼容
   const expectedDomainCount = options?.domainCount ?? options?.profile?.validation.domainCount ?? ACTIVE_PROFILE.validation.domainCount;
   const expectedVisualBranchCount = options?.visualBranchCount ?? options?.profile?.validation.visualBranchCount ?? ACTIVE_PROFILE.validation.visualBranchCount;
   const maxPrimaryChildren = options?.profile?.validation.maxPrimaryChildren ?? 8;
@@ -72,9 +72,10 @@ export function validateKnowledgeDataset(dataset: KnowledgeDataset, options?: Va
       if (legacyIds.has(node.legacyId)) add("error", "DUPLICATE_LEGACY_ID", `重复 legacyId ${node.legacyId}`, node.id);
       legacyIds.add(node.legacyId);
     }
-    // 节点粒度硬约束审查（由节点类型决定，一个节点只放一个东西）
+    // Navigation and summary nodes intentionally contain multiple entities.
+    // Granularity rules therefore apply only to explicit/inferred entity roles.
     const granularTypes = ["concept", "method", "algorithm", "problem", "model"];
-    if (granularTypes.includes(node.nodeType)) {
+    if (resolveNodeRole(node) === "entity" && granularTypes.includes(node.nodeType)) {
       // 规则1：名称中包含并列连词，可能把多个概念放在一起
       const parallelConjunctions = /[、\/和与及]/;
       if (parallelConjunctions.test(node.canonicalName)) {
@@ -96,7 +97,7 @@ export function validateKnowledgeDataset(dataset: KnowledgeDataset, options?: Va
       }
     }
     // 规则4：problem 节点不应混入解决方法（检测 shortFact 中包含方法/算法/解决/采用等词）
-    if (node.nodeType === "problem") {
+    if (resolveNodeRole(node) === "entity" && node.nodeType === "problem") {
       const solutionKeywords = /(方法|算法|解决|采用|使用|通过.*实现|基于.*估计)/;
       if (solutionKeywords.test(node.shortFact)) {
         add("warning", "PROBLEM_NODE_HAS_SOLUTION",

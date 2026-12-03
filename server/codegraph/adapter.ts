@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
-import { realpath } from "node:fs/promises";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import type { CodeCitation, CodeGraphIndexState, CodeGraphRelation, CodeGraphSymbol, RepositoryConnection } from "../../core/codegraph/schema";
 
@@ -25,22 +25,28 @@ export interface CodeGraphAdapter {
   projectFiles(connection: RepositoryConnection, files: readonly CodeGraphFile[], maxSymbols: number, signal?: AbortSignal): Promise<CodeGraphProjection>;
 }
 
+const requireFromApp = createRequire(join(process.cwd(), "package.json"));
+
 function commandSpec(): { executable: string; prefixArgs: string[] } {
   if (process.env.CODEGRAPH_COMMAND?.trim()) return { executable: process.env.CODEGRAPH_COMMAND.trim(), prefixArgs: [] };
-  // npm global executables are not always inherited by a desktop-launched
-  // Next process on Windows. Invoke the package shim with Node directly rather
-  // than shelling out through codegraph.cmd, so user questions never become
-  // shell syntax. The explicit env override remains authoritative.
-  if (process.platform === "win32" && process.env.APPDATA) return { executable: process.execPath, prefixArgs: [join(process.env.APPDATA, "npm", "node_modules", "@colbymchenry", "codegraph", "npm-shim.js")] };
-  return { executable: "codegraph", prefixArgs: [] };
+  try {
+    return { executable: process.execPath, prefixArgs: [join(dirname(requireFromApp.resolve("@colbymchenry/codegraph/package.json")), "npm-shim.js")] };
+  } catch (error) {
+    throw new CodeGraphUnavailableError("CodeGraph 未安装。请在 KnowMap 应用目录运行 npm ci。", { cause: error });
+  }
 }
 
-function runCli(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
+async function runCli(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
+  if (args[0] !== "init" && !existsSync(join(cwd, ".codegraph", "codegraph.db"))) {
+    throw new CodeGraphUnavailableError("当前目录没有独立的 CodeGraph 索引，请先在该目录建立索引。");
+  }
   return new Promise((resolveResult, reject) => {
     const spec = commandSpec();
-    const child = spawn(spec.executable, [...spec.prefixArgs, ...args], { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CODEGRAPH_TELEMETRY: "0" } });
+    const child = spawn(spec.executable, [...spec.prefixArgs, ...args], { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CODEGRAPH_TELEMETRY: "0", CODEGRAPH_NO_DAEMON: "1", GIT_CEILING_DIRECTORIES: dirname(cwd) } });
     let stdout = "", stderr = "", settled = false;
-    const timeoutMs = Math.max(1_000, Number(process.env.CODEGRAPH_COMMAND_TIMEOUT_MS ?? 15_000));
+    const indexing = ["init", "index", "sync"].includes(args[0]);
+    const configuredTimeout = Number(process.env.CODEGRAPH_COMMAND_TIMEOUT_MS);
+    const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.max(1_000, configuredTimeout) : indexing ? 120_000 : 15_000;
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
@@ -75,6 +81,7 @@ function revisionFrom(text: string) {
 }
 
 async function repositoryRevision(rootPath: string) {
+  if (!existsSync(join(rootPath, ".git"))) return "working-tree";
   return await runProgram("git", ["rev-parse", "HEAD"], rootPath) ?? "working-tree";
 }
 
@@ -171,7 +178,9 @@ function architecturePriority(path: string): number {
  * invokes CodeGraph directly. P4-0 uses its documented local-command mode. */
 export class LocalCodeGraphAdapter implements CodeGraphAdapter {
   async indexRepository(connection: RepositoryConnection, signal?: AbortSignal) {
-    await runCli(["init"], connection.rootPath, signal);
+    const indexExists = existsSync(join(connection.rootPath, ".codegraph", "codegraph.db"));
+    const args = indexExists ? ["index"] : ["init", "--yes", "--local-only"];
+    await runCli(args, connection.rootPath, signal);
     return { revision: await repositoryRevision(connection.rootPath) };
   }
 
@@ -217,23 +226,36 @@ export class LocalCodeGraphAdapter implements CodeGraphAdapter {
     const selected = files
       .slice()
       .sort((left, right) => architecturePriority(left.path) - architecturePriority(right.path) || right.nodeCount - left.nodeCount || left.path.localeCompare(right.path))
-      .slice(0, Math.max(1, Math.min(files.length, Math.ceil(maxSymbols / 2))));
+      .slice(0, maxSymbols);
     const limitations: string[] = [];
     const symbols: CodeGraphSymbol[] = [];
+    const outlines: CodeGraphSymbol[][] = [];
     for (const file of selected) {
-      let outline: string;
-      try { outline = await runCli(["node", "--file", file.path, "--symbols-only"], connection.rootPath, signal); }
-      catch (error) { limitations.push(`${file.path} 的符号提纲未完成：${error instanceof Error ? error.message : "未知错误"}`); continue; }
-      for (const shallow of parseFileOutline(outline, file.path)) {
+      try {
+        const outline = await runCli(["node", "--file", file.path, "--symbols-only"], connection.rootPath, signal);
+        const candidates = parseFileOutline(outline, file.path);
+        if (candidates.length) outlines.push(candidates);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        limitations.push(`${file.path} 的符号提纲未完成：${error instanceof Error ? error.message : "未知错误"}`);
+      }
+    }
+    const depth = Math.max(0, ...outlines.map((outline) => outline.length));
+    for (let position = 0; position < depth && symbols.length < maxSymbols; position++) {
+      for (const outline of outlines) {
+        const shallow = outline[position];
+        if (!shallow) continue;
         let canonical: CodeGraphSymbol | undefined;
         try {
           const raw = await runCli(["query", "--json", "--limit", "12", shallow.name], connection.rootPath, signal);
           canonical = parseSymbolSearch(raw).find((candidate) => candidate.path === shallow.path && candidate.name === shallow.name && candidate.startLine === shallow.startLine);
-        } catch (error) { limitations.push(`${shallow.path}:${shallow.startLine} 的完整符号属性未完成，已使用文件提纲事实。`); }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          limitations.push(`${shallow.path}:${shallow.startLine} 的完整符号属性未完成，已使用文件提纲事实。`);
+        }
         symbols.push(canonical ?? shallow);
         if (symbols.length >= maxSymbols) break;
       }
-      if (symbols.length >= maxSymbols) break;
     }
     const unique = [...new Map(symbols
       .sort((a, b) => Number(Boolean(b.exported)) - Number(Boolean(a.exported)) || a.path.localeCompare(b.path) || a.startLine - b.startLine)
@@ -280,16 +302,42 @@ export class LocalCodeGraphAdapter implements CodeGraphAdapter {
   }
 }
 
-export async function validateRepositoryRoot(input: string, explicitlyAuthorizedRoots: readonly string[] = []): Promise<string> {
-  if (!input || !existsSync(input)) throw new RepositoryAccessError("仓库目录不存在。");
+const containsPath = (root: string, candidate: string) =>
+  candidate === root || candidate.startsWith(root.endsWith(sep) ? root : root + sep);
+
+/** CodeGraph follows links when scanning. Reject escaping links before it sees the tree. */
+export async function validateSourceTree(root: string): Promise<void> {
+  const pending = [root];
+  while (pending.length) {
+    const directory = pending.pop()!;
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.name === ".git" && !entry.isDirectory()) {
+        throw new RepositoryAccessError("源码范围内含外置 Git 元数据，请导入独立检出的目录。");
+      }
+      if (entry.isSymbolicLink()) {
+        const target = await realpath(path).catch(() => undefined);
+        if (!target || !containsPath(root, target)) {
+          throw new RepositoryAccessError("源码目录含越界或失效的符号链接，请移除后重试。");
+        }
+      } else if (entry.isDirectory()) {
+        pending.push(path);
+      }
+    }
+  }
+}
+
+export async function validateRepositoryRoot(input: string, allowedRoots: readonly string[]): Promise<string> {
+  if (!allowedRoots.length) throw new RepositoryAccessError("当前阶段未配置允许访问的源码目录。");
+  if (!isAbsolute(input) || !existsSync(input)) throw new RepositoryAccessError("仓库目录不存在。");
   const root = await realpath(input);
   if (!(await stat(root)).isDirectory()) throw new RepositoryAccessError("源码仓库必须是目录。");
-  const configuredRoots = await Promise.all([...(process.env.CODEGRAPH_ALLOWED_ROOTS ?? process.cwd()).split(";").filter(Boolean), ...explicitlyAuthorizedRoots]
+  const configuredRoots = await Promise.all(allowedRoots
     .map(async (item) => existsSync(item)
       ? await realpath(item)
       : resolve(/* turbopackIgnore: dynamic user-configured path */ item)));
-  const permitted = configuredRoots.some((allowed) => root === allowed || root.startsWith(`${allowed}${sep}`));
-  if (!permitted) throw new RepositoryAccessError("该目录不在 CODEGRAPH_ALLOWED_ROOTS 允许范围内。");
+  const permitted = configuredRoots.some((allowed) => containsPath(allowed, root));
+  if (!permitted) throw new RepositoryAccessError("该目录不在当前阶段授权的源码范围内。");
   return root;
 }
 

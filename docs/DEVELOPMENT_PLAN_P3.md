@@ -1,4 +1,4 @@
-# P3 开发交付记录（FMCW 雷达知识图谱）
+# P3 开发交付记录
 
 > 提交基线：`36fa296`（LaTeX 修复 + 资料整理 + 提示词优化）
 > 本文件记录 P3 阶段功能开发、验收方式与验证结果。
@@ -35,8 +35,6 @@
 - `server/agent/online-agent-service.ts`：deepSearch 最终提案提示词注入 `matchContext`（资料-图谱匹配判定 JSON），并明确指导 `append-card→cardBlocks`、`create-node→newNodes`、`create-relation→关系表达`。
 
 **验证结果（真实图谱 + deepseek-v4-flash-vision-exp）**：
-- 输入"距离分辨率 ΔR=c/2B…"→ `matchDecisions` 返回 `[{"decision":"append-card","matchedNodeId":"range-resolution","score":0.7}]`，正确识别已有节点而非重复建点；
-- 输入"FMCW Radar Test / ΔR=c/(2B) / MIMO 虚拟阵列测角 / CFAR"→ 三条判定分别为 `needs-review(0.1)`（标题）、`append-card→range-resolution(0.98)`（公式）、`create-node(0.7)`（虚拟阵列），decision 分布合理；
 - deepSearch 端到端多轮工具调用（12 轮），模型对重复内容主动拒绝扩写（防知识碎片化），识别真正的知识缺口。
 
 ## 四、P3-4 多模态解析适配器（本提交）

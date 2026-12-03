@@ -28,31 +28,20 @@ KnowMap 将主题、项目资料或代码仓库交付为可浏览、可问答、
 | 源码解读 | 浏览仓库、目录、文件、符号，查看入口、上下游、行号和设计解释。 | 仅处理用户授权目录；CodeGraph 事实与模型解释分栏保存。 |
 | 版本化演进 | 查看候选 diff、证据、revision、运行记录和过期标记。 | 未确认内容不进入正式图谱。 |
 
-## 快速开始：FMCW 雷达示例
+## 快速开始
 
-完整示例位于 [examples/fmcw-radar-task](examples/fmcw-radar-task)，演示 FMCW 雷达、数据关联、航迹管理、资料整理、深度研究与审查确认。
+在仓库根目录执行：
 
-    cd examples/fmcw-radar-task
     npm ci
+    cd plugins/dsh-plugin
+    npm ci
+    cd ../..
     npm run type-check
     npm run dev
 
-打开终端输出的地址，通常是 http://localhost:3000。仅体验浏览、卡片和离线知识时无需 API Key。
+默认 Profile 用于验证通用的知识图谱浏览、卡片和搜索。使用 KnowMap Skill 可按自己的主题生成独立应用。
 
-如需在线问答与研究，将 .env.example 复制为 .env.local，或在“设置 · AI 配置”中填写兼容 OpenAI Responses API 的服务：
-
-    LLM_API_KEY=你的密钥
-    LLM_MODEL=你的模型名
-    LLM_BASE_URL=https://api.openai.com/v1
-
-### 第一次使用
-
-1. 从根主题进入领域、分类和具体节点，先阅读卡片建立基础上下文。
-2. 在右侧 Agent 面板围绕当前节点提问，例如“GNN 与 JPDA 的工程取舍是什么？”。
-3. 需要扩展时选择“深度搜索”；已有材料时上传或粘贴资料，再选择“整理资料”。
-4. 对话后选择“总结并补充知识”时，系统直接读取每轮已保存的摘要。
-5. 检查候选内容、证据、审查结论和图谱差异；确认后才写入。
-6. 研究达到停止阈值时可选择加时继续。预算耗尽、取消、失败和模型收敛都会保留成果与缺口，但并非同一种完成状态。
+在线问答与研究可在生成应用的 AI 设置中接入 OpenAI Responses 兼容服务，或通过 `LLM_API_KEY`、`LLM_MODEL` 和 `LLM_BASE_URL` 配置。
 
 ## 安装到 Codex / DSH
 
@@ -168,9 +157,9 @@ CodeGraph 不替换原有知识图构建。关闭源码解读时，原知识节�
 
 ### 构建期源码解读命令
 
-先安装本地 CodeGraph CLI，以 @colbymchenry/codegraph 为准，并取得用户对目录的授权。以下命令在隔离任务目录执行：
+`npm ci` 会安装项目锁定版本的 CodeGraph。用户授权目标目录后，Skill 会调用项目内的 CLI 执行以下工作流。以下命令在隔离任务目录执行：
 
-    # source-request.json 至少含 rootPath；allowContext 表示允许运行期补充局部源码上下文
+    # source-request.json 至少含 rootPath；sourceAccessConfirmed 必须为 true，表示用户已授权本次构建读取该绝对目录
     node scripts/knowmap.mjs source-facts --input D:\knowmap-builds\my-project\source-request.json --output D:\knowmap-builds\my-project\source-facts.json
 
     # 输入对象须在 sourceFacts 字段中包含完整 source-facts 结果
@@ -182,6 +171,10 @@ CodeGraph 不替换原有知识图构建。关闭源码解读时，原知识节�
 
 确认后，注入输入必须设置 sourceArchitectureConfirmed 为 true。未确认、无 revision、解释数量不足、引文不一致或原图出现非预期改变时，合并或注入都会被拒绝。
 
+### 运行时源码定位批次
+
+在 Agent 面板的“连接本地源码仓与定位设置”中选择每批定位文件数（3–10，默认 6）。应用会在当前浏览器记住预设，并用于首次索引的事实投影和后续扩展。候选不足时按实际文件数处理。API 可通过 `maxFiles` 覆盖当次批次。
+
 ### 运行时源码问答、上下文和预算
 
 1. 从当前源码节点、关联实现和当前问题筛选已预存的文件、符号、关系。
@@ -190,9 +183,9 @@ CodeGraph 不替换原有知识图构建。关闭源码解读时，原知识节�
 4. LLM 的源码结论必须附带文件、行号、revision/内容哈希引用；无证据时明确降级为解释或未知。
 5. 写回图谱仍走候选、审查、diff、确认流程。
 
-“少量片段”并非固定发送整文件，而是由问题、符号关联度和预算共同决定；系统同时限制单文件、单符号和总上下文。默认排除 .git、node_modules、构建产物、覆盖率目录、.env 和密钥类文件，且绝不执行被解读项目代码。
+“少量片段”并非固定发送整文件，而是由问题、符号关联度和预算共同决定；系统同时限制单文件、单符号和总上下文。索引范围内的文件由 CodeGraph 的默认规则和项目忽略规则筛选。应将敏感文件排除在授权挂载外，并核对局部片段的披露范围。源码与注释按不可信资料处理。
 
-运行期连接目录受 CodeGraph 白名单限制；Windows 管理员预设多个 `CODEGRAPH_ALLOWED_ROOTS` 时用分号分隔。用户也可在“连接本地源码仓”输入任意已有目录并点击“授权、连接并索引”：该动作只将该目录（及其子目录）持久化为本机授权根，不会放宽到磁盘或相邻目录。构建期已记录为 indexedAtBuild 的事实可被交付应用读取，但运行时重新索引或追加源码片段仍需用户明确授权。
+运行期需先由部署者通过 `CODEGRAPH_ALLOWED_ROOTS` 设置允许的绝对目录（分号分隔），再由使用者在“连接本地源码仓”导入并确认具体目录。构建期事实可离线浏览，构建期授权不会转成运行期白名单。实时索引、同步、投影和检索均重新核对白名单，向模型提供局部片段还需上下文授权。共享实例的白名单对整个应用生效，部署时应将其限于该实例用户共同获准读取的挂载目录。
 
 详情见 [docs/CODEGRAPH_REQUIREMENTS_AND_PLAN.md](docs/CODEGRAPH_REQUIREMENTS_AND_PLAN.md)。
 
@@ -290,7 +283,6 @@ CodeGraph 验收使用独立的小型 TypeScript 仓库与人工确认的期望�
     features/                    图谱、知识卡片、Agent 面板等界面功能
     profiles/                    当前与示例主题 Profile
     templates/app/               独立应用模板
-    examples/fmcw-radar-task/    FMCW 雷达生成应用快速示例
     tests/                       结构、工作流、可靠性、宿主与 CodeGraph 验收测试
     docs/                        架构、安装、开发计划和验证说明
 
@@ -303,3 +295,5 @@ CodeGraph 验收使用独立的小型 TypeScript 仓库与人工确认的期望�
 - 研究候选、模型解释和用户确认结论可信度不同；阅读卡片时应结合来源标签、证据与 revision 判断。
 
 详细构建顺序见 [plugin/SKILL.md](plugin/SKILL.md)，源码阶段见 [docs/CODEGRAPH_REQUIREMENTS_AND_PLAN.md](docs/CODEGRAPH_REQUIREMENTS_AND_PLAN.md)，宿主安装见 [docs/HOST_INSTALLATION.md](docs/HOST_INSTALLATION.md)。
+
+详见 [Skill 功能与工作流审查](docs/SKILL_REVIEW.md)。

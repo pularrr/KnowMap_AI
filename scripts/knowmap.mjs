@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { resolve, dirname, join } from "node:path";
+import { resolve, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { discoverKnowmap } from "../plugin/discovery.mjs";
 import { withProjectModules } from "./lib/project-modules.mjs";
@@ -47,10 +47,12 @@ export async function runKnowmap({ action, input, output }) {
       return { valid: true, output: resolve(output), profileId: synchronized.id, approvedBudget };
     }
     if (action === "source-facts") {
-      const { LocalCodeGraphAdapter, createRepository, validateRepositoryRoot } = await load("/server/codegraph/adapter.ts");
-      if (!request.rootPath || typeof request.rootPath !== "string") throw new Error("source-facts 需要用户授权的 rootPath。");
-      const rootPath = await validateRepositoryRoot(request.rootPath);
-      const repository = createRepository(rootPath, Boolean(request.allowContext));
+      const { LocalCodeGraphAdapter, createRepository, validateRepositoryRoot, validateSourceTree } = await load("/server/codegraph/adapter.ts");
+      if (typeof request.rootPath !== "string" || !isAbsolute(request.rootPath)) throw new Error("source-facts 需要用户授权的 rootPath。");
+      if (request.sourceAccessConfirmed !== true) throw new Error("构建期必须先取得用户对该源码目录的明确授权。");
+      const rootPath = await validateRepositoryRoot(request.rootPath, [request.rootPath]);
+      await validateSourceTree(rootPath);
+      const repository = createRepository(rootPath, false);
       repository.indexedAtBuild = true;
       repository.id = typeof request.repositoryId === "string" && request.repositoryId ? request.repositoryId : repository.id;
       if (typeof request.displayName === "string" && request.displayName.trim()) repository.displayName = request.displayName.trim();
@@ -117,7 +119,7 @@ export async function runKnowmap({ action, input, output }) {
       if (JSON.stringify(repository.snapshot()) !== JSON.stringify(dataset)) throw new Error("运行时数据往返验证失败");
       if (request.sourceArchitecture) {
         const codegraphTarget = join(app, "data", "runtime", "codegraph-state.json");
-        writeFileSync(codegraphTarget, JSON.stringify({ repositories: request.sourceFacts?.repository ? [request.sourceFacts.repository] : [], nodes: [], links: request.sourceArchitecture.codeEntryLinks ?? [], runs: [], batches: [] }, null, 2), { encoding: "utf8", flag: "wx" });
+        writeFileSync(codegraphTarget, JSON.stringify({ repositories: request.sourceFacts?.repository ? [{ ...request.sourceFacts.repository, allowedToSendContext: false }] : [], nodes: [], links: request.sourceArchitecture.codeEntryLinks ?? [], runs: [], batches: [] }, null, 2), { encoding: "utf8", flag: "wx" });
       }
       return { output: target, totalNodes: dataset.nodes.length, warnings: report.warnings };
     }

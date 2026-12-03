@@ -12,7 +12,7 @@ type Sizes = Record<string, number>;
 const defaults = (): Sizes => Object.fromEntries(FONT_SLOTS.map(([key, , size]) => [key, size]));
 export function loadTypography(): Sizes {
   let stored: Sizes = {};
-  try { stored = JSON.parse(localStorage.getItem("fmcw-font-sizes") || "{}"); } catch { /* Use defaults. */ }
+  try { stored = JSON.parse(localStorage.getItem("knowmap-font-sizes") || "{}"); } catch { /* Use defaults. */ }
   const sizes = defaults();
   for (const [key] of FONT_SLOTS) {
     if (Number.isFinite(stored?.[key])) sizes[key] = Math.max(10, Math.min(40, stored[key]));
@@ -24,7 +24,7 @@ export function TypographySettings() {
   const [sizes, setSizes] = useState<Sizes>(() => typeof window === "undefined" ? defaults() : loadTypography());
   const save = (next: Sizes) => {
     setSizes(next);
-    localStorage.setItem("fmcw-font-sizes", JSON.stringify(next));
+    localStorage.setItem("knowmap-font-sizes", JSON.stringify(next));
     for (const [key, value] of Object.entries(next)) document.documentElement.style.setProperty("--font-" + key, value + "px");
   };
   return <section className="typography-settings"><h3>字体大小</h3><div className="font-settings-grid">

@@ -49,6 +49,8 @@ export async function createApp({ profile: profileId, profileFile, name, output 
     // Preserve the template's generic initial dataset after copying reference data.
     copyFileSync(join(template, "data/knowledge/initial-dataset.ts"), join(target, "data/knowledge/initial-dataset.ts"));
     cpSync(join(projectRoot, "app/api"), join(target, "app/api"));
+    mkdirSync(join(target, "tests/fixtures"), { recursive: true });
+    copyFileSync(join(projectRoot, "tests/fixtures/neutral-network.ts"), join(target, "tests/fixtures/neutral-network.ts"));
     mkdirSync(join(target, "profiles"), { recursive: true });
     writeFileSync(join(target, "profiles/active.json"), JSON.stringify(profile, null, 2));
     writeFileSync(join(target, "profiles/active.ts"), 'import profile from "./active.json";\nimport type { TaskProfile } from "../plugin/contracts/task-profile";\nexport const ACTIVE_PROFILE = profile as unknown as TaskProfile;\n');
@@ -74,7 +76,7 @@ export async function createApp({ profile: profileId, profileFile, name, output 
       if (existsSync(join(projectRoot, "docs", file))) copyFileSync(join(projectRoot, "docs", file), join(target, "docs", file));
     }
     return { output: target, profileId: profile.id, rootNodeId: config.rootNodeId,
-      next: "先注入已审查的数据，再在应用目录 npm install、npm run type-check、npm test、npm run build、npm run dev。" };
+      next: "先注入已审查的数据，再在应用目录 npm ci、npm run type-check、npm test、npm run build、npm run dev。" };
   });
 }
 

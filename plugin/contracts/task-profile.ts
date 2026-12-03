@@ -1,8 +1,7 @@
 /**
  * TaskProfile 契约 —— 主题配置的核心数据结构
  *
- * P3-2 将把当前 FMCW 的硬编码（域定义、节点类型、边类型、栏目、审查规则、提示词、根节点）
- * 抽取为第一个 TaskProfile（profiles/fmcw-radar.ts）。
+ * P3-2 将把当前 Knowledge 的硬编码（域定义、节点类型、边类型、栏目、审查规则、提示词、根节点）
  * 后续其他主题（激光雷达、CodeGraph 等）只需定义自己的 TaskProfile，
  * 复用同一套应用架构、Agent Loop、审查框架和 UI 组件。
  */
@@ -49,8 +48,8 @@ export interface CardSectionDef {
 
 /** 审查规则配置 —— 主题相关的校验从 Profile 读取，通用规则保持共享 */
 export interface ValidationConfig {
-  domainCount: number;           // 域数量（FMCW=11）
-  visualBranchCount: number;     // 视觉分支数量（FMCW=5）
+  domainCount: number;           // 域数量
+  visualBranchCount: number;     // 视觉分支数量
   rootNodeRequired: boolean;     // 是否必须有唯一根节点
   maxPrimaryChildren?: number;  // 单个父节点建议的直接子节点上限，默认 8
   extraRules?: string[];         // 主题特定的额外审查规则描述
@@ -100,8 +99,8 @@ export interface InitializationConfig {
 
 /** TaskProfile 完整契约 */
 export interface TaskProfile {
-  id: string;                     // Profile 唯一标识，如 "fmcw-radar"
-  name: string;                   // 显示名称，如 "FMCW 毫米波雷达知识网络"
+  id: string;                     // Profile 唯一标识，如 "sample-domain"
+  name: string;                   // 显示名称，如 "示例领域知识网络"
   description: string;            // Profile 描述
   version: string;                // 版本号，如 "1.0.0"
   schemaVersion: string;          // 契约 schema 版本，如 "task-profile/1"
@@ -130,7 +129,7 @@ export interface TaskProfile {
 
 /**
  * 基础节点类型 —— 所有 Profile 共享的默认类型
- * P3-2 抽取时，FMCW 的 11 种类型作为基础，其他 Profile 可扩展
+ * P3-2 抽取时，Knowledge 的 11 种类型作为基础，其他 Profile 可扩展
  */
 export const BASE_NODE_TYPES: NodeTypeDef[] = [
   { type: "domain", label: "知识域", singular: "一个知识域", forbidden: [], note: "分类节点，用于组织子节点，不承载具体知识内容", isGranularSensitive: false },

@@ -20,7 +20,7 @@ export interface KnowledgeRevisionRepository {
 }
 
 type RevisionFile = {
-  schemaVersion: "fmcw-revision-store/1";
+  schemaVersion: "knowmap-revision-store/1";
   records: KnowledgeRevisionRecord[];
 };
 
@@ -33,7 +33,7 @@ export class JsonKnowledgeRevisionRepository implements KnowledgeRevisionReposit
       if (!initial) throw new Error("An initial dataset is required for a new revision repository.");
       const createdAt = new Date().toISOString();
       this.write({
-        schemaVersion: "fmcw-revision-store/1",
+        schemaVersion: "knowmap-revision-store/1",
         records: [{
           revision: initial.revision,
           parentRevision: null,
@@ -62,7 +62,7 @@ export class JsonKnowledgeRevisionRepository implements KnowledgeRevisionReposit
 
   private read(): RevisionFile {
     const parsed = JSON.parse(readFileSync(this.filePath, "utf8")) as RevisionFile;
-    if (parsed.schemaVersion !== "fmcw-revision-store/1" || !Array.isArray(parsed.records) || !parsed.records.length) {
+    if ((parsed.schemaVersion !== "knowmap-revision-store/1" && parsed.schemaVersion !== "fmcw-revision-store/1") || !Array.isArray(parsed.records) || !parsed.records.length) {
       throw new Error("Invalid revision repository file.");
     }
     return parsed;

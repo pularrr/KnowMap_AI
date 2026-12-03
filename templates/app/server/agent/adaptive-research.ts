@@ -25,7 +25,7 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
 }
 
 /**
- * FMCW 默认 ReAct 提示词（未提供 Profile 时使用）
+ * 通用默认 ReAct 提示词（未提供 Profile 时使用）
  * 包含节点粒度硬约束 6 条规则
  */
 const REACT_BASE = `你是采用 ReAct 的知识检索 Agent。Observe 当前节点及前轮发现；判断缺口；Act 深入一个尚未解决的问题，输出一批实质知识；再观察覆盖度。优先比较同层解决方案，再深入子问题和依赖。定义、原理、假设、正反例、工程取舍、验证、实现、应用与研究均需考察。每批累积后统一合并，不要逐条调用图内查重工具。新增节点可引用本批或此前批次新节点ID作为父级。当前topic不存在于正式图谱时，cardBlocks 使用topic.id。说明无法证实的主张。只有连续多轮没有实质新增时才标记收敛。
@@ -184,7 +184,7 @@ export async function collectAdaptiveResearch(input: {
   observations: KnowledgeToolObservation[];
   budgetOverride?: Partial<ReturnType<typeof researchBudget>>;
   signal?: AbortSignal;
-  profile?: TaskProfile;  // 新增：注入 Profile 配置，未提供时使用 FMCW 默认
+  profile?: TaskProfile;  // 新增：注入 Profile 配置，未提供时使用 通用默认
   maxExternalSearches?: number;
   allowDistributed?: boolean;
   queueState?: TopicQueueState;
@@ -196,7 +196,7 @@ export async function collectAdaptiveResearch(input: {
 }): Promise<ResearchDocument> {
   const { provider, dataset, observations } = input;
 
-  // 从 Profile 读取配置，未提供时使用 FMCW 默认
+  // 从 Profile 读取配置，未提供时使用 通用默认
   const sectionMetadata = input.profile?.cardSections ?? CARD_SECTION_CATALOG;
   const reactPrompt = (input.profile?.prompts?.react ?? DEFAULT_REACT_PROMPT) + "\n" + (input.profile?.prompts.topicAppendix ?? "");
   const hierarchy = hierarchyPolicy(input.profile);

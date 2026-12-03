@@ -11,11 +11,11 @@
  * 设计流程：
  * 1. 域划分设计：LLM 设计 3-8 个语义域和 3-5 个视觉分支
  * 2. 类型系统设计：基于基础 11 种节点类型 + 12 种边类型，可扩展主题特定类型
- * 3. 栏目与提示词设计：复用基础 13 个栏目，提示词基于 FMCW 模板替换主题内容
+ * 3. 栏目与提示词设计：复用基础 13 个栏目，提示词基于 Knowledge 模板替换主题内容
  * 4. 初始化策略设计：MVP vs 完整开发参数
  * 5. 校验+修复循环：检查是否符合契约 schema，不符合则让 LLM 修复（最多 3 轮）
  *
- * 参考 FMCW Profile 作为模板，保证设计质量下限。
+ * 参考 Knowledge Profile 作为模板，保证设计质量下限。
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -178,7 +178,7 @@ export class ProfileDesigner {
 - 视觉分支从 foundation、signal、data、system、ai 选择，用于 UI 展示的颜色/分组，数量按实际需要
 - 每个域包含：id（kebab-case）、name（中文名称）、description（一句话描述）、visualBranch（所属视觉分支）、order（排序）
 - 域划分要覆盖主题的主要方面，避免重叠
-- 参考 FMCW 雷达的域划分：physical-performance / waveform-if / nonideal-calibration / spectral-rva / detection-measurement / clustering-object / estimation / association-tracking / scene-events / system-hardware / ai-learning`;
+- 按任务、概念和决策边界划分语义域`;
 
     const userContent = `主题：${this.topic}
 任务描述：${this.taskDescription}

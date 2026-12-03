@@ -5,7 +5,7 @@
 ## 本地执行
 
 ```powershell
-$env:DATABASE_URL = "postgres://user:password@localhost:5432/fmcw_radar"
+$env:DATABASE_URL = "postgres://user:password@localhost:5432/knowmap"
 npm run db:migrate
 npm run db:import-json
 ```

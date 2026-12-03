@@ -2,5 +2,5 @@
     - id: knowmap
       name: '/absolute/path/to/knowmap-skill/plugins/dsh-plugin/src/index.ts'
       config:
-        projectRoot: '/absolute/path/to/fmcw-radar-knowledge-graph'
+        projectRoot: '/absolute/path/to/knowmap-ai'
         outputRoot: '/absolute/path/to/separate-knowmap-build'

@@ -4,7 +4,7 @@ import pg from "pg";
 
 const filePath = process.argv[2] ?? "data/runtime/knowledge-state.json";
 const raw = JSON.parse(await readFile(filePath, "utf8"));
-if (raw.schemaVersion !== "fmcw-runtime/1" || !raw.state?.dataset) throw new Error("不是有效的 fmcw-runtime/1 文件");
+if ((raw.schemaVersion !== "knowmap-runtime/1" && raw.schemaVersion !== "fmcw-runtime/1") || !raw.state?.dataset) throw new Error("不是有效的 knowmap-runtime/1 文件");
 const { state } = raw;
 const { dataset } = state;
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
